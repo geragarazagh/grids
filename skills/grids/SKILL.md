@@ -2,7 +2,7 @@
 name: grids
 description: "Computes exact Grids proportion coordinates (halves, quarters, golden ratio, thirds, 8-pt grid) and controls the Grids screen overlay on macOS via grids-cli. Use when aligning windows or graphics to screen proportions, toggling Grids, or customizing Grids."
 license: MIT
-compatibility: "macOS 13 or later (Apple Silicon) with Grids installed (brew install geragarazagh/tap/grids or /Applications/Grids.app)."
+compatibility: "Apple silicon Mac with Grids installed (brew install geragarazagh/tap/grids or /Applications/Grids.app)."
 ---
 
 # Grids
