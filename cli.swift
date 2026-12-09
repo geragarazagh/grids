@@ -3,10 +3,14 @@
 //
 //   grids-cli lines [WxH] [--mode all|halves|golden|thirds|fine] [--json]
 //   grids-cli show [all|halves|golden|thirds|fine]
-//   grids-cli hide
-//   grids-cli toggle
+//   grids-cli hide | toggle
 //   grids-cli status [--json]
+//   grids-cli start | stop          open Grids / Quit Grids
+//   grids-cli update                the menu's Check for Updates…, answered by the command: installs what it finds
 //   grids-cli --version | --help
+//
+// Every item of the menu is a command (2026-12-09: the windowed apps get full command-line control beside their window,
+// dev/apps.md «CLI editions»), nothing more.
 
 import AppKit
 import Security
@@ -89,16 +93,53 @@ private func gridsReadSocket(_ fd: Int32, limit: Int, seconds: Double, toNewline
     return data
 }
 
-private func gridsSend(_ command: String) -> String? {
-    let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-    guard fd >= 0 else { return nil }
+// The control socket speaks lines: the CLI sends one command, the app answers with lines «<state> <text>» (ok, error;
+// for `update` also progress, current, installing) and closes the connection after the last one.
+// Calls `line` with each answer as it comes; false when no app answers (not running, or not listening yet after `wait`).
+private func gridsRequest(_ command: String, wait: Double = 0, timeout: Double = 5, _ line: (String, String) -> Void) -> Bool {
+    let start = DispatchTime.now().uptimeNanoseconds
+    var fd: Int32 = -1
+    while true {
+        fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { return false }
+        var a = gridsUnixAddress(gridsSocketPath)
+        let ok = withUnsafePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } } == 0
+        if ok { break }
+        close(fd)
+        guard Double(DispatchTime.now().uptimeNanoseconds - start) / 1e9 < wait else { return false }
+        usleep(100_000)   // an app just started opens its socket a moment later
+    }
     defer { close(fd) }
-    var a = gridsUnixAddress(gridsSocketPath)
-    let ok = withUnsafePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } } == 0
-    guard ok else { return nil }
+    var noSigPipe: Int32 = 1
+    setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
     _ = (command + "\n").withCString { write(fd, $0, strlen($0)) }
-    let data = gridsReadSocket(fd, limit: 4096, seconds: 2, toNewline: false)
-    return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    var pending = Data()
+    let end = DispatchTime.now().uptimeNanoseconds + UInt64(timeout * 1e9)
+    while true {
+        let chunk = gridsReadSocket(fd, limit: 4096, seconds: Double(end - min(end, DispatchTime.now().uptimeNanoseconds)) / 1e9, toNewline: true)
+        if chunk.isEmpty { break }
+        pending.append(chunk)
+        while let nl = pending.firstIndex(of: 10) {
+            let text = String(decoding: pending[pending.startIndex..<nl], as: UTF8.self)
+            pending = Data(pending[(nl + 1)...])
+            let parts = text.split(separator: " ", maxSplits: 1).map(String.init)
+            line(parts.first ?? "", parts.count > 1 ? parts[1] : "")
+        }
+    }
+    return true
+}
+
+/// One client of the control socket, answered with lines «<state> <text>»; `end` sends the last and closes.
+@MainActor final class ControlReply {
+    private var fd: Int32
+    init(_ fd: Int32) { self.fd = fd }
+    func send(_ state: String, _ text: String = "") {
+        guard fd >= 0 else { return }
+        let line = (text.isEmpty ? state : state + " " + text).replacingOccurrences(of: "\n", with: " ") + "\n"
+        _ = line.withCString { write(fd, $0, strlen($0)) }
+    }
+    func end(_ state: String, _ text: String = "") { send(state, text); if fd >= 0 { close(fd); fd = -1 } }
+    deinit { if fd >= 0 { close(fd) } }
 }
 
 @MainActor final class GridsControl {
@@ -106,7 +147,7 @@ private func gridsSend(_ command: String) -> String? {
     private var source: DispatchSourceRead?
     private var requirement: SecRequirement?
     private var inode: ino_t = 0
-    var handle: (String) -> String = { _ in "Unknown command." }
+    var handle: (String, ControlReply) -> Void = { _, r in r.end("error", "Unknown command.") }
 
     func start() {
         var me: SecCode?, staticMe: SecStaticCode?, req: SecRequirement?
@@ -143,14 +184,13 @@ private func gridsSend(_ command: String) -> String? {
     private func accept() {
         let c = Darwin.accept(fd, nil, nil)
         guard c >= 0 else { return }
-        defer { close(c) }
         var noSigPipe: Int32 = 1
         setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
-        guard trusted(c) else { _ = "Refused: not \(gridsCliName).\n".withCString { write(c, $0, strlen($0)) }; return }
+        let r = ControlReply(c)
+        guard trusted(c) else { return r.end("error", "Refused: not \(gridsCliName).") }
         let line = String(decoding: gridsReadSocket(c, limit: 1024, seconds: 1, toNewline: true), as: UTF8.self)
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        let reply = handle(line)
-        _ = (reply + "\n").withCString { write(c, $0, strlen($0)) }
+        handle(line, r)
     }
 
     private func trusted(_ c: Int32) -> Bool {
@@ -163,16 +203,84 @@ private func gridsSend(_ command: String) -> String? {
     }
 }
 
+private var gridsID: String { gridsAppBundle.bundleIdentifier ?? "com.geragaraza.grids" }
+private var gridsVersion: String { gridsAppBundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0" }
+
+private func gridsOthers() -> [NSRunningApplication] {
+    NSRunningApplication.runningApplications(withBundleIdentifier: gridsID).filter { $0.processIdentifier != getpid() }
+}
+
+// Runs the main run loop until `done` or the time is up; true when done.
+@MainActor private func gridsWait(_ seconds: Double, _ done: () -> Bool) -> Bool {
+    let end = Date().addingTimeInterval(seconds)
+    while Date() < end {
+        if done() { return true }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+    }
+    return done()
+}
+
+// Sends a command whose answer is one line; prints its text, or fails with it.
+private func gridsOne(_ command: String) -> Never {
+    var state = "", text = ""
+    guard gridsRequest(command, { state = $0; text = $1 }) else { grFail("Grids is not running; start it first: \(gridsCliName) start") }
+    guard state == "ok" else { grFail(text.isEmpty ? "No answer from Grids." : text) }
+    print(text); exit(0)
+}
+
+// The running app owns its updater (the install replaces the bundle it runs from), so the check is asked of it and its
+// steps are printed as they come. An installed update quits Grids and Sparkle opens the new one.
+@MainActor private func gridsUpdate() -> Never {
+    var last = "", lastText = "", installing: String?
+    var answered = false
+    for _ in 0..<30 {   // busy: another check runs (Sparkle's own, right after a launch); asked again for up to a minute
+        last = ""
+        answered = gridsRequest("update", timeout: 600) { state, text in
+            last = state; lastText = text
+            if state == "busy" { return }
+            if state == "installing" {
+                let p = text.split(separator: " ", maxSplits: 1).map(String.init)
+                installing = p.first
+                print(p.count > 1 ? p[1] : text)
+            } else if state == "error" {
+                FileHandle.standardError.write(Data((text + "\n").utf8))
+            } else {
+                print(text)
+            }
+            fflush(stdout)
+        }
+        if last != "busy" { break }
+        usleep(2_000_000)
+    }
+    if last == "busy" { grFail(lastText) }
+    guard answered else { grFail("Grids is not running; start it first: \(gridsCliName) start") }
+    guard let installing else {
+        if last == "current" { exit(0) }
+        if last.isEmpty { grFail("No answer from Grids.") }
+        exit(1)
+    }
+    let plist = gridsAppBundle.bundleURL.appendingPathComponent("Contents/Info.plist")
+    let before = gridsVersion
+    let updated = gridsWait(120) {
+        let v = (NSDictionary(contentsOf: plist)?["CFBundleShortVersionString"] as? String) ?? before
+        return v != before && gridsRequest("status") { _, _ in }
+    }
+    guard updated else { grFail("The update to \(installing) did not finish in 2 minutes.") }
+    print("Updated to \(installing); running.")
+    exit(0)
+}
+
 @MainActor func runGridsCLI(_ rawArgs: [String]) -> Bool {
     let exe = gridsAppBundle.object(forInfoDictionaryKey: "CFBundleExecutable") as? String ?? "Grids"
     let named = URL(fileURLWithPath: rawArgs[0]).lastPathComponent != exe
     let rest = Array(rawArgs.dropFirst())
     let usage = """
-    Usage: \(gridsCliName) lines [WxH] [--mode all|halves|golden|thirds|fine] [--json]
-           \(gridsCliName) show [all|halves|golden|thirds|fine]
-           \(gridsCliName) hide
-           \(gridsCliName) toggle
-           \(gridsCliName) status [--json]
+    Usage: \(gridsCliName) lines [WxH] [--mode all|halves|golden|thirds|fine] [--json]   guide coordinates (Grids need not run)
+           \(gridsCliName) show [all|halves|golden|thirds|fine]   shows the grid in a mode (the menu's modes)
+           \(gridsCliName) hide | toggle                          hides the grid / shows or hides it
+           \(gridsCliName) status [--json]                        version, running, grid shown, mode
+           \(gridsCliName) start | stop                           opens Grids / quits it (Quit Grids)
+           \(gridsCliName) update                                 checks for an update now and installs it (Check for Updates…)
            \(gridsCliName) --version | --help
     """
     guard let cmd = rest.first else {
@@ -183,9 +291,8 @@ private func gridsSend(_ command: String) -> String? {
     case "--help", "-h":
         print(usage); exit(0)
     case "--version", "-V":
-        let v = gridsAppBundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
-        print("Grids \(v)"); exit(0)
-    case "lines", "show", "hide", "toggle", "status":
+        print("Grids \(gridsVersion)"); exit(0)
+    case "lines", "show", "hide", "toggle", "status", "start", "stop", "update":
         break
     default:
         if named || cmd.hasPrefix("--") { grFail(usage) }
@@ -208,7 +315,7 @@ private func gridsSend(_ command: String) -> String? {
                 guard i + 1 < tail.count, let m = modeFromSlug(tail[i + 1]) else { grFail(usage) }
                 mode = m; i += 2
             default:
-                guard sizeStr == nil else { grFail(usage) }
+                guard sizeStr == nil, !tail[i].hasPrefix("-") else { grFail(usage) }
                 sizeStr = tail[i]; i += 1
             }
         }
@@ -251,18 +358,14 @@ private func gridsSend(_ command: String) -> String? {
     case "status":
         let json = tail == ["--json"]
         guard tail.isEmpty || json else { grFail(usage) }
-        let version = gridsAppBundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
-        let reply = gridsSend("status")
-        let running = reply != nil
+        var reply: String?
+        let running = gridsRequest("status") { state, text in if state == "ok" { reply = text } }
         var visible = false, mode = "all"
-        if let r = reply, r.hasPrefix("ok ") {
-            let parts = r.dropFirst(3).split(separator: " ")
-            if parts.count >= 2 { visible = parts[0] == "on"; mode = String(parts[1]) }
-        }
+        if let parts = reply?.split(separator: " "), parts.count >= 2 { visible = parts[0] == "on"; mode = String(parts[1]) }
         if json {
-            grJSON(["version": version, "running": running, "visible": visible, "mode": mode])
+            grJSON(["version": gridsVersion, "running": running, "visible": visible, "mode": mode])
         }
-        print("version: \(version)")
+        print("version: \(gridsVersion)")
         print("running: \(running ? "yes" : "no")")
         if running { print("visible: \(visible ? "yes" : "no")\nmode: \(mode)") }
         exit(0)
@@ -271,21 +374,35 @@ private func gridsSend(_ command: String) -> String? {
         guard tail.count <= 1 else { grFail(usage) }
         let m = tail.first ?? "all"
         guard modeFromSlug(m) != nil else { grFail(usage) }
-        guard let r = gridsSend("show \(m)") else { grFail("Grids is not running.") }
-        if r.hasPrefix("ok") { print(r == "ok" ? "Shown: \(m)" : String(r.dropFirst(3))); exit(0) }
-        grFail(r)
+        gridsOne("show \(m)")
 
-    case "hide":
+    case "hide", "toggle":
         guard tail.isEmpty else { grFail(usage) }
-        guard let r = gridsSend("hide") else { grFail("Grids is not running.") }
-        if r.hasPrefix("ok") { print("Hidden."); exit(0) }
-        grFail(r)
+        gridsOne(cmd)
 
-    case "toggle":
+    case "start":
         guard tail.isEmpty else { grFail(usage) }
-        guard let r = gridsSend("toggle") else { grFail("Grids is not running.") }
-        if r.hasPrefix("ok") { print(r.count > 3 ? String(r.dropFirst(3)) : "Toggled."); exit(0) }
-        grFail(r)
+        if !gridsRequest("status", { _, _ in }) {
+            // `open`: started by LaunchServices like a double-click, a normal app process and not a child of this one.
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+            p.arguments = ["-g", gridsAppBundle.bundlePath]
+            do { try p.run() } catch { grFail("Grids could not be opened: \(error.localizedDescription)") }
+            p.waitUntilExit()
+            guard gridsRequest("status", wait: 10, { _, _ in }) else { grFail("Grids did not start.") }
+        }
+        print("running: yes"); exit(0)
+
+    case "stop":
+        guard tail.isEmpty else { grFail(usage) }
+        gridsOthers().forEach { $0.terminate() }
+        if !gridsWait(5, { gridsOthers().isEmpty }) { gridsOthers().forEach { $0.forceTerminate() } }
+        guard gridsWait(5, { gridsOthers().isEmpty }) else { grFail("Grids did not quit.") }
+        print("running: no"); exit(0)
+
+    case "update":
+        guard tail.isEmpty else { grFail(usage) }
+        gridsUpdate()
 
     default:
         grFail(usage)

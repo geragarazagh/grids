@@ -111,7 +111,7 @@ final class GridView: NSView {
         _ = Updates.shared   // starts the daily check
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                                object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.build() } }
-        control.handle = { [weak self] cmd in self?.handleControl(cmd) ?? "Grids is not ready." }
+        control.handle = { [weak self] cmd, r in if let self { self.handleControl(cmd, r) } else { r.end("error", "Grids is not ready.") } }
         control.start()
     }
 
@@ -125,16 +125,17 @@ final class GridView: NSView {
         item.menu?.items.forEach { if $0.action == #selector(pick(_:)) { $0.state = on && $0.tag == mode.rawValue ? .on : .off } }
     }
 
-    func handleControl(_ cmd: String) -> String {
+    func handleControl(_ cmd: String, _ r: ControlReply) {
         let parts = cmd.split(separator: " ").map(String.init)
         switch parts.first {
-        case "status": return "ok \(on ? "on" : "off") \(modeSlug(mode))"
-        case "hide": on = false; applyState(); return "ok"
-        case "toggle": on.toggle(); applyState(); return "ok \(on ? "Shown: \(modeSlug(mode))" : "Hidden.")"
+        case "status": r.end("ok", "\(on ? "on" : "off") \(modeSlug(mode))")
+        case "hide": on = false; applyState(); r.end("ok", "Hidden.")
+        case "toggle": on.toggle(); applyState(); r.end("ok", on ? "Shown: \(modeSlug(mode))" : "Hidden.")
         case "show":
             if parts.count > 1, let m = modeFromSlug(parts[1]) { mode = m }
-            on = true; applyState(); return "ok Shown: \(modeSlug(mode))"
-        default: return "Unknown command."
+            on = true; applyState(); r.end("ok", "Shown: \(modeSlug(mode))")
+        case "update": Updates.shared.checkAsked(r)
+        default: r.end("error", "Unknown command.")
         }
     }
 

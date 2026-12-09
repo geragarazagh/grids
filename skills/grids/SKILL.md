@@ -29,13 +29,16 @@ defaults read /Applications/Grids.app/Contents/Info CFBundleShortVersionString
    grids-cli lines 1728x1117 --mode golden --json
    ```
    Modes: `all`, `halves`, `golden`, `thirds`, `fine`.
-2. **Control the running overlay** (requires `Grids.app` running):
+2. **Control the running overlay** (`show`, `hide`, `toggle` need Grids running; `start` opens it):
    ```sh
+   grids-cli start
    grids-cli show golden
    grids-cli hide
    grids-cli toggle
    grids-cli status --json
+   grids-cli stop
    ```
+3. **Update** (Grids running): `grids-cli update` checks now and installs a newer version without a window, printing each step; Grids opens again by itself. Exit 0 when up to date or updated.
 
 ## Rebuilding from source
 
