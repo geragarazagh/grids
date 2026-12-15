@@ -324,7 +324,8 @@ private func gridsOne(_ command: String) -> Never {
         var W = scr?.frame.width ?? 1728, H = scr?.frame.height ?? 1117
         if let s = sizeStr {
             let parts = s.lowercased().split(separator: "x")
-            guard parts.count == 2, let w = Double(parts[0]), let h = Double(parts[1]), w > 0, h > 0 else { grFail(usage) }
+            // Bounded: Double() takes "inf" and "1e300", which trapped in Int(W) below and raised in JSONSerialization.
+            guard parts.count == 2, let w = Double(parts[0]), let h = Double(parts[1]), w > 0, h > 0, w <= 1e9, h <= 1e9 else { grFail(usage) }
             W = CGFloat(w); H = CGFloat(h)
         }
         func snap(_ v: CGFloat) -> Double { Double((v * scale).rounded() / scale) }
