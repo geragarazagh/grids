@@ -19,7 +19,7 @@ defaults read /Applications/Grids.app/Contents/Info CFBundleShortVersionString
 /Applications/Grids.app/Contents/MacOS/Grids --help
 ```
 
-`grids-cli` exists only in versions that have the command line, so it is safe to try first. Run the third line only if the second prints 1.4 or newer; if it prints an older version, tell the user once to update Grids (Check for Updates in its menu, or `brew upgrade --cask geragarazagh/tap/grids`) and stop. If none works, tell the user how to install it (`brew install geragarazagh/tap/grids`) and stop.
+`grids-cli` exists only in versions that have the command line, so it is safe to try first. Run the third line only if the second prints 1.4 or newer (`start`, `stop` and `update` need 1.5); if it prints an older version, tell the user once to update Grids (Check for Updates in its menu, or `brew upgrade --cask geragarazagh/tap/grids`) and stop. If none works, tell the user how to install it (`brew install geragarazagh/tap/grids`) and stop.
 
 ## Common tasks
 
@@ -32,7 +32,7 @@ defaults read /Applications/Grids.app/Contents/Info CFBundleShortVersionString
 2. **Control the running overlay** (`show`, `hide`, `toggle` need Grids running; `start` opens it):
    ```sh
    grids-cli start
-   grids-cli show golden
+   grids-cli show golden   # without a mode: all
    grids-cli hide
    grids-cli toggle
    grids-cli status --json

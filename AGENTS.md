@@ -5,7 +5,7 @@ Click-through proportion grid overlay for macOS (halves, quarters, golden ratio,
 ## Architecture
 
 - `main.swift` — `Mode`, `guides()`, `GridView` (1-device-pixel snapped lines + shadow + contrast badges), menu bar `NSStatusItem`, borderless screen-saver-level click-through windows.
-- `cli.swift` — `grids-cli` (`lines`, `show`, `hide`, `toggle`, `status`, `start`, `stop`, `update`, `--version`, `--help`): every menu item is a command, nothing more. `GridsControl`: `0600` Unix socket (`LOCAL_PEERTOKEN` verified); one command line in, answer lines `<state> <text>` out (ok, error; for `update` progress, current, installing, busy), closed after the last.
+- `cli.swift` — `grids-cli` (`lines`, `show`, `hide`, `toggle`, `status`, `start`, `stop`, `update`, `--version`, `--help`): every menu item is a command. `GridsControl`: `0600` Unix socket (`LOCAL_PEERTOKEN` verified); one command line in, answer lines `<state> <text>` out (ok, error; for `update` progress, current, installing, busy), closed after the last.
 - `updates.swift` — Sparkle 2.10.1 updater (ephemeral `URLSession`). Its user driver passes everything to Sparkle's standard window, except a check asked by `grids-cli update`, which it answers itself (install) and reports over the socket.
 - `icon.swift` — procedural icon generator.
 
