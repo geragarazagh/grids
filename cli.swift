@@ -96,7 +96,7 @@ private func gridsReadSocket(_ fd: Int32, limit: Int, seconds: Double, toNewline
 // The control socket speaks lines: the CLI sends one command, the app answers with lines «<state> <text>» (ok, error;
 // for `update` also progress, current, installing) and closes the connection after the last one.
 // Calls `line` with each answer as it comes; false when no app answers (not running, or not listening yet after `wait`).
-func gridsRequest(_ command: String, wait: Double = 0, timeout: Double = 5, _ line: (String, String) -> Void) -> Bool {
+private func gridsRequest(_ command: String, wait: Double = 0, timeout: Double = 5, _ line: (String, String) -> Void) -> Bool {
     let start = DispatchTime.now().uptimeNanoseconds
     var fd: Int32 = -1
     while true {
@@ -257,7 +257,7 @@ private func gridsOne(_ command: String) -> Never {
     guard let installing else {
         if last == "current" { exit(0) }
         if last.isEmpty { grFail("No answer from Grids.") }
-        if last != "error" { grFail("Grids stopped answering before the update was installed.") }   // an error has said so itself
+        if last != "error" { grFail("No more word from Grids; if it is still downloading, it installs the update by itself.") }   // an error has said so itself
         exit(1)
     }
     let plist = gridsAppBundle.bundleURL.appendingPathComponent("Contents/Info.plist")
@@ -276,7 +276,7 @@ private func gridsOne(_ command: String) -> Never {
     let named = URL(fileURLWithPath: rawArgs[0]).lastPathComponent != exe
     let rest = Array(rawArgs.dropFirst())
     let usage = """
-    Usage: \(gridsCliName) lines [WxH] [--mode all|halves|golden|thirds|fine] [--json]   guide coordinates of the main screen, or of a size in whole units (Grids need not run)
+    Usage: \(gridsCliName) lines [WxH] [--mode all|halves|golden|thirds|fine] [--scale N] [--json]   guide coordinates of the main screen, or of a size (Grids need not run)
            \(gridsCliName) show [all|halves|golden|thirds|fine]   shows the grid in a mode (the menu's modes)
            \(gridsCliName) hide | toggle                          hides the grid / shows or hides it
            \(gridsCliName) status [--json]                        version, running, grid shown, mode
@@ -307,11 +307,14 @@ private func gridsOne(_ command: String) -> Never {
     switch cmd {
     case "lines":
         var mode = Mode.all, json = false
-        var sizeStr: String? = nil
+        var sizeStr: String? = nil, asked: CGFloat?
         var i = 0
         while i < tail.count {
             switch tail[i] {
             case "--json": json = true; i += 1
+            case "--scale":
+                guard i + 1 < tail.count, let n = Double(tail[i + 1]), n >= 1, n <= 8 else { grFail(usage) }
+                asked = CGFloat(n); i += 2
             case "--mode":
                 guard i + 1 < tail.count, let m = modeFromSlug(tail[i + 1]) else { grFail(usage) }
                 mode = m; i += 2
@@ -320,11 +323,11 @@ private func gridsOne(_ command: String) -> Never {
                 sizeStr = tail[i]; i += 1
             }
         }
-        // The screen's own points and pixels without a size; a size given is a picture's or a canvas's, in whole units of its
-        // own, the same answer on every Mac (it was rounded to this Mac's half points: 458.5 in a picture 1200 wide).
+        // Lines are rounded as the overlay draws them, to the pixels of the screen: without a size, or with the size of one of
+        // the screens. Any other size is a picture's or a canvas's and is rounded to its own units, the same on every Mac (it
+        // took this Mac's half points: 458.5 in a picture 1200 wide). --scale 2 asks for half units.
         let scr = NSScreen.main ?? NSScreen.screens.first
         if scr == nil && sizeStr == nil { grFail("No screen here; give a size: \(gridsCliName) lines 1728x1117") }
-        let scale = sizeStr == nil ? scr?.backingScaleFactor ?? 1 : 1
         var W = scr?.frame.width ?? 0, H = scr?.frame.height ?? 0
         if let s = sizeStr {
             let parts = s.lowercased().split(separator: "x")
@@ -332,6 +335,8 @@ private func gridsOne(_ command: String) -> Never {
             guard parts.count == 2, let w = Double(parts[0]), let h = Double(parts[1]), w > 0, h > 0, w <= 1e9, h <= 1e9 else { grFail(usage) }
             W = CGFloat(w); H = CGFloat(h)
         }
+        let screen = sizeStr == nil ? scr : NSScreen.screens.first { $0.frame.size == CGSize(width: W, height: H) }
+        let scale = asked ?? screen?.backingScaleFactor ?? 1
         func snap(_ v: CGFloat) -> Double { Double((v * scale).rounded() / scale) }
         let labels: [(String, [CGFloat])] = {
             var out: [(String, [CGFloat])] = [("halves", [0.5])]
@@ -351,13 +356,14 @@ private func gridsOne(_ command: String) -> Never {
                 "guides": gDict,
             ])
         }
-        print("canvas: \(Int(W))x\(Int(H))\(sizeStr == nil ? " pt (scale \(Int(scale))x)" : "") mode=\(modeSlug(mode))")
+        let unit = screen == nil ? "" : " pt"
+        print("canvas: \(String(format: "%gx%g", W, H))\(unit) (scale \(String(format: "%g", scale))x) mode=\(modeSlug(mode))")
         for (name, fs) in labels {
             let xs = fs.map { String(format: "%g", snap(W * $0)) }.joined(separator: ", ")
             let ys = fs.map { String(format: "%g", snap(H * $0)) }.joined(separator: ", ")
             print("\(name)\tx=[\(xs)]\ty=[\(ys)]")
         }
-        if mode == .all || mode == .fine { print("fine\tstep=8 pt (major=32 pt)") }
+        if mode == .all || mode == .fine { print("fine\tstep=8\(unit) (major=32\(unit))") }
         exit(0)
 
     case "status":

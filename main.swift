@@ -106,9 +106,6 @@ final class GridView: NSView {
     let control = GridsControl()
 
     func applicationDidFinishLaunching(_ n: Notification) {
-        // A second copy (`open -n`, one more download) would draw a second grid over the first and take its commands: the
-        // first shows its grid and this one goes.
-        if gridsRequest("show", { _, _ in }) { exit(0) }
         statusMenu()
         build()
         _ = Updates.shared   // starts the daily check
@@ -118,9 +115,10 @@ final class GridView: NSView {
         control.start()
     }
 
-    // Open the app = grid on, also when it is running with the grid hidden, or its icon is lost behind the notch.
+    // Open the app = grid on, also when it runs with the grid hidden. Opened with the grid on, it hides it, as picking the
+    // ticked mode does: with the icon lost behind the notch there was no way to be rid of it.
     func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        on = true
+        on.toggle()
         applyState()
         Updates.shared.appOpened()
         return false

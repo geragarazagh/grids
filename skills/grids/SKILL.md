@@ -23,7 +23,7 @@ defaults read /Applications/Grids.app/Contents/Info CFBundleShortVersionString
 
 ## Common tasks
 
-1. **Compute exact guide coordinates** (Grids need not run; without a size: the main screen, in points; with one: that canvas, rounded to its whole units, no screen needed):
+1. **Compute exact guide coordinates** (Grids need not run; without a size: the main screen, in points; with a screen's size: the lines as drawn there; with any other size: that canvas in its whole units, `--scale 2` for halves):
    ```sh
    grids-cli lines --json
    grids-cli lines 1728x1117 --mode golden --json
