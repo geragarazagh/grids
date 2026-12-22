@@ -11,7 +11,7 @@ Queries exact proportion coordinates and controls the running Grids overlay from
 
 ## Locate the CLI
 
-Check in order; use the first that exits 0. Use `--help`, never `--version`, and read the app's version from its Info.plist before running its binary: Grids before 1.4 has no command line at all, so it takes every flag (`--help` and `--version` alike) as a plain start and opens its window instead of failing.
+Check in order; use the first that exits 0. Use `--help`, never `--version`, and read the app's version from its Info.plist before running its binary: Grids before 1.4 has no command line at all, so it takes every flag (`--help` and `--version` alike) as a plain start and puts its grid over the screen instead of failing.
 
 ```sh
 grids-cli --help
@@ -23,7 +23,7 @@ defaults read /Applications/Grids.app/Contents/Info CFBundleShortVersionString
 
 ## Common tasks
 
-1. **Compute exact guide coordinates** (works headless even when Grids is not running; defaults to the main display size):
+1. **Compute exact guide coordinates** (Grids need not run; without a size: the main screen, in points; with one: that canvas, rounded to its whole units, no screen needed):
    ```sh
    grids-cli lines --json
    grids-cli lines 1728x1117 --mode golden --json

@@ -257,6 +257,7 @@ private func gridsOne(_ command: String) -> Never {
     guard let installing else {
         if last == "current" { exit(0) }
         if last.isEmpty { grFail("No answer from Grids.") }
+        if last != "error" { grFail("Grids stopped answering before the update was installed.") }   // an error has said so itself
         exit(1)
     }
     let plist = gridsAppBundle.bundleURL.appendingPathComponent("Contents/Info.plist")
@@ -275,7 +276,7 @@ private func gridsOne(_ command: String) -> Never {
     let named = URL(fileURLWithPath: rawArgs[0]).lastPathComponent != exe
     let rest = Array(rawArgs.dropFirst())
     let usage = """
-    Usage: \(gridsCliName) lines [WxH] [--mode all|halves|golden|thirds|fine] [--json]   guide coordinates (Grids need not run)
+    Usage: \(gridsCliName) lines [WxH] [--mode all|halves|golden|thirds|fine] [--json]   guide coordinates of the main screen, or of a size in whole units (Grids need not run)
            \(gridsCliName) show [all|halves|golden|thirds|fine]   shows the grid in a mode (the menu's modes)
            \(gridsCliName) hide | toggle                          hides the grid / shows or hides it
            \(gridsCliName) status [--json]                        version, running, grid shown, mode
@@ -319,9 +320,12 @@ private func gridsOne(_ command: String) -> Never {
                 sizeStr = tail[i]; i += 1
             }
         }
+        // The screen's own points and pixels without a size; a size given is a picture's or a canvas's, in whole units of its
+        // own, the same answer on every Mac (it was rounded to this Mac's half points: 458.5 in a picture 1200 wide).
         let scr = NSScreen.main ?? NSScreen.screens.first
-        let scale = scr?.backingScaleFactor ?? 2.0
-        var W = scr?.frame.width ?? 1728, H = scr?.frame.height ?? 1117
+        if scr == nil && sizeStr == nil { grFail("No screen here; give a size: \(gridsCliName) lines 1728x1117") }
+        let scale = sizeStr == nil ? scr?.backingScaleFactor ?? 1 : 1
+        var W = scr?.frame.width ?? 0, H = scr?.frame.height ?? 0
         if let s = sizeStr {
             let parts = s.lowercased().split(separator: "x")
             // Bounded: Double() takes "inf" and "1e300", which trapped in Int(W) below and raised in JSONSerialization.
@@ -347,7 +351,7 @@ private func gridsOne(_ command: String) -> Never {
                 "guides": gDict,
             ])
         }
-        print("canvas: \(Int(W))x\(Int(H)) pt (scale \(Int(scale))x) mode=\(modeSlug(mode))")
+        print("canvas: \(Int(W))x\(Int(H))\(sizeStr == nil ? " pt (scale \(Int(scale))x)" : "") mode=\(modeSlug(mode))")
         for (name, fs) in labels {
             let xs = fs.map { String(format: "%g", snap(W * $0)) }.joined(separator: ", ")
             let ys = fs.map { String(format: "%g", snap(H * $0)) }.joined(separator: ", ")
