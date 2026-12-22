@@ -9,7 +9,7 @@
 // same order: red 1/2, orange 1/4, yellow golden ratio, green 1/3, blue 8 pt grid (8 pt is Apple's
 // layout step).
 // Each line is exactly 1 device pixel on a pixel boundary; a half-transparent black pixel beside it
-// keeps it visible over light content. Labels give the line's position in points from the top-left
+// keeps a guide visible over light content (the 8 pt grid is meant to stay faint). Labels give the line's position in points from the top-left
 // corner, exactly as drawn (a .5 means the line sits on the odd device pixel).
 
 import AppKit
@@ -106,6 +106,9 @@ final class GridView: NSView {
     let control = GridsControl()
 
     func applicationDidFinishLaunching(_ n: Notification) {
+        // A second copy (`open -n`, one more download) would draw a second grid over the first and take its commands: the
+        // first shows its grid and this one goes.
+        if gridsRequest("show", { _, _ in }) { exit(0) }
         statusMenu()
         build()
         _ = Updates.shared   // starts the daily check
@@ -113,6 +116,14 @@ final class GridView: NSView {
                                                object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.build() } }
         control.handle = { [weak self] cmd, r in if let self { self.handleControl(cmd, r) } else { r.end("error", "Grids is not ready.") } }
         control.start()
+    }
+
+    // Open the app = grid on, also when it is running with the grid hidden, or its icon is lost behind the notch.
+    func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        on = true
+        applyState()
+        Updates.shared.appOpened()
+        return false
     }
 
     func applicationWillTerminate(_ n: Notification) { control.stop() }
@@ -187,11 +198,7 @@ final class GridView: NSView {
         let k = Mode(rawValue: i.tag)!
         on = !(on && k == mode)
         mode = k
-        windows.forEach {
-            ($0.contentView as? GridView)?.mode = mode
-            if on { $0.orderFrontRegardless() } else { $0.orderOut(nil) }
-        }
-        item.menu?.items.forEach { if $0.action == #selector(pick(_:)) { $0.state = on && $0.tag == i.tag ? .on : .off } }
+        applyState()
     }
 }
 

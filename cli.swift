@@ -96,7 +96,7 @@ private func gridsReadSocket(_ fd: Int32, limit: Int, seconds: Double, toNewline
 // The control socket speaks lines: the CLI sends one command, the app answers with lines «<state> <text>» (ok, error;
 // for `update` also progress, current, installing) and closes the connection after the last one.
 // Calls `line` with each answer as it comes; false when no app answers (not running, or not listening yet after `wait`).
-private func gridsRequest(_ command: String, wait: Double = 0, timeout: Double = 5, _ line: (String, String) -> Void) -> Bool {
+func gridsRequest(_ command: String, wait: Double = 0, timeout: Double = 5, _ line: (String, String) -> Void) -> Bool {
     let start = DispatchTime.now().uptimeNanoseconds
     var fd: Int32 = -1
     while true {
