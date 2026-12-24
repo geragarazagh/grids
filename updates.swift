@@ -9,8 +9,8 @@
 //   that one check answers Sparkle's questions by itself (install) and sends each step back to the command over the
 //   control socket instead of showing a window. Every other check goes to Sparkle's standard window as before: the user
 //   driver below passes each call on to SPUStandardUserDriver unless the running check was asked by the command.
-// - The feed and the disk image are signed with an EdDSA key (SUPublicEDKey), and Sparkle opens no image that key did not
-//   sign (to let a key be changed, it also takes one signed by the same Developer ID team); a changed file is refused.
+// - The feed and the disk image are signed with an EdDSA key (SUPublicEDKey), and Sparkle opens an image only when that key
+//   signed it or, so that a key can be changed, when the same Developer ID team did; a changed file is refused.
 // - These apps have no Dock icon. Sparkle shows a found update in front only soon after launch or after
 //   the Mac sat idle; otherwise it waits behind other windows, so it is not lost there: opening the app
 //   (its window, or the menu for a menu bar app) brings it to the front.

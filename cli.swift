@@ -285,7 +285,7 @@ private func gridsOne(_ command: String) -> Never {
            \(gridsCliName) --version | --help
     """
     guard let cmd = rest.first else {
-        if named { print(usage); exit(0) }
+        if named || !gridsAnswersForItself() { print(usage); exit(0) }
         return false
     }
     switch cmd {
@@ -400,7 +400,7 @@ private func gridsOne(_ command: String) -> Never {
         // One that runs and does not listen yet is waited for: opened again, it would hide its grid.
         let up = !gridsOthers().isEmpty
         if !gridsRequest("status", wait: up ? 5 : 0, { _, _ in }) {
-            if up { grFail("Grids is running. No answer from Grids.") }
+            if up { grFail("Grids is running and does not answer: \(gridsCliName) stop, then start.") }
             // `open`: started by LaunchServices like a double-click, a normal app process and not a child of this one.
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
