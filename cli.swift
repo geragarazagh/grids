@@ -277,7 +277,7 @@ private func gridsOne(_ command: String) -> Never {
     let rest = Array(rawArgs.dropFirst())
     let usage = """
     Usage: \(gridsCliName) lines [WxH] [--mode all|halves|golden|thirds|fine] [--scale N] [--json]   guide coordinates of the main screen, or of a size (Grids need not run)
-           \(gridsCliName) show [all|halves|golden|thirds|fine]   shows the grid in a mode (the menu's modes)
+           \(gridsCliName) show [all|halves|golden|thirds|fine]   shows the grid, in a mode (the menu's modes) or the one it had
            \(gridsCliName) hide | toggle                          hides the grid / shows or hides it
            \(gridsCliName) status [--json]                        version, running, grid shown, mode
            \(gridsCliName) start | stop                           opens Grids / quits it (Quit Grids)
@@ -296,7 +296,8 @@ private func gridsOne(_ command: String) -> Never {
     case "lines", "show", "hide", "toggle", "status", "start", "stop", "update":
         break
     default:
-        if named || cmd.hasPrefix("--") { grFail(usage) }
+        // Typed in a terminal, a word it does not know (`Grids stauts`) drew a second grid over the first.
+        if named || cmd.hasPrefix("--") || !gridsAnswersForItself() { grFail(usage) }
         return false
     }
     if gridsAnswersForItself() {
@@ -369,8 +370,10 @@ private func gridsOne(_ command: String) -> Never {
     case "status":
         let json = tail == ["--json"]
         guard tail.isEmpty || json else { grFail(usage) }
-        var reply: String?
-        let running = gridsRequest("status") { state, text in if state == "ok" { reply = text } }
+        var reply: String?, refusal = "No answer from Grids."
+        let running = gridsRequest("status") { state, text in if state == "ok" { reply = text } else { refusal = text } }
+        // Running and not answering is said, not filled in: it read «visible: no, mode: all» off a Grids that had refused.
+        if running && reply == nil || !running && !gridsOthers().isEmpty { grFail("Grids is running. \(refusal)") }
         var visible = false, mode = "all"
         if let parts = reply?.split(separator: " "), parts.count >= 2 { visible = parts[0] == "on"; mode = String(parts[1]) }
         if json {
@@ -383,7 +386,8 @@ private func gridsOne(_ command: String) -> Never {
 
     case "show":
         guard tail.count <= 1 else { grFail(usage) }
-        let m = tail.first ?? "all"
+        // Without a mode the one it had, as the running Grids itself takes a bare «show».
+        guard let m = tail.first else { gridsOne("show") }
         guard modeFromSlug(m) != nil else { grFail(usage) }
         gridsOne("show \(m)")
 
@@ -393,7 +397,10 @@ private func gridsOne(_ command: String) -> Never {
 
     case "start":
         guard tail.isEmpty else { grFail(usage) }
-        if !gridsRequest("status", { _, _ in }) {
+        // One that runs and does not listen yet is waited for: opened again, it would hide its grid.
+        let up = !gridsOthers().isEmpty
+        if !gridsRequest("status", wait: up ? 5 : 0, { _, _ in }) {
+            if up { grFail("Grids is running. No answer from Grids.") }
             // `open`: started by LaunchServices like a double-click, a normal app process and not a child of this one.
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/usr/bin/open")

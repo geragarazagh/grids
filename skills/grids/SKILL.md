@@ -32,7 +32,7 @@ defaults read /Applications/Grids.app/Contents/Info CFBundleShortVersionString
 2. **Control the running overlay** (`show`, `hide`, `toggle` need Grids running; `start` opens it):
    ```sh
    grids-cli start
-   grids-cli show golden   # without a mode: all
+   grids-cli show golden   # without a mode: the one it had
    grids-cli hide
    grids-cli toggle
    grids-cli status --json
