@@ -9,8 +9,8 @@
 //   that one check answers Sparkle's questions by itself (install) and sends each step back to the command over the
 //   control socket instead of showing a window. Every other check goes to Sparkle's standard window as before: the user
 //   driver below passes each call on to SPUStandardUserDriver unless the running check was asked by the command.
-// - The feed and the disk image are signed with an EdDSA key (SUPublicEDKey), and Sparkle checks that
-//   the new app carries the same Developer ID signature, so a changed file on the way is refused.
+// - The feed and the disk image are signed with an EdDSA key (SUPublicEDKey), and Sparkle opens no image that key did not
+//   sign (to let a key be changed, it also takes one signed by the same Developer ID team); a changed file is refused.
 // - These apps have no Dock icon. Sparkle shows a found update in front only soon after launch or after
 //   the Mac sat idle; otherwise it waits behind other windows, so it is not lost there: opening the app
 //   (its window, or the menu for a menu bar app) brings it to the front.
@@ -33,6 +33,7 @@ extension URLSessionConfiguration {
     private var updater: SPUUpdater!
     private var standard: SPUStandardUserDriver!
     private var waiting = false        // a found update sits behind other windows
+    private var offered = false        // Sparkle's window with a found update is open, in front or behind
     private var asked: ControlReply?   // the running check was asked by the command line, which reads its steps
     private var found: String?         // the version that check found
 
@@ -65,6 +66,8 @@ extension URLSessionConfiguration {
     /// `update` from the command line: one check, answered here, its steps sent back as lines «<state> <text>»:
     /// progress (more follows), current, installing (the app quits and Sparkle starts the new one), busy, error.
     func checkAsked(_ r: ControlReply) {
+        // Asking again in a minute could not help: this session ends with the person's answer in that window.
+        if offered { check(); return r.end("error", "\(name) already offers an update; its window is in front now.") }
         guard asked == nil, updater.sessionInProgress == false, updater.canCheckForUpdates else {
             // «busy»: the command asks again a few times (right after a launch Sparkle's own first check runs).
             return r.end("busy", "An update is already being checked or installed; try again in a minute.")
@@ -89,7 +92,7 @@ extension URLSessionConfiguration {
 
     nonisolated func standardUserDriverWillHandleShowingUpdate(_ handleShowingUpdate: Bool, forUpdate update: SUAppcastItem, state: SPUUserUpdateState) {
         let behind = !state.userInitiated
-        MainActor.assumeIsolated { waiting = behind }
+        MainActor.assumeIsolated { waiting = behind; offered = true }
     }
 
     nonisolated func standardUserDriverDidReceiveUserAttention(forUpdate update: SUAppcastItem) {
@@ -97,7 +100,7 @@ extension URLSessionConfiguration {
     }
 
     nonisolated func standardUserDriverWillFinishUpdateSession() {
-        MainActor.assumeIsolated { waiting = false }
+        MainActor.assumeIsolated { waiting = false; offered = false }
     }
 
     // MARK: SPUUserDriver: Sparkle's own window, or the command's answers while `asked`
