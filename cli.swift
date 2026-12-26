@@ -3,17 +3,21 @@
 //
 //   grids-cli lines [WxH] [--mode all|halves|golden|thirds|fine] [--json]
 //   grids-cli show [all|halves|golden|thirds|fine]
+//   grids-cli dragging [all|halves|golden|thirds|fine]
+//   grids-cli keys ctrl+opt
 //   grids-cli hide | toggle
+//   grids-cli login on | off
 //   grids-cli status [--json]
-//   grids-cli start | stop          open Grids / Quit Grids
-//   grids-cli update                the menu's Check for Updates…, answered by the command: installs what it finds
+//   grids-cli start | stop          open Grids without its window / Quit
+//   grids-cli update                the window's Check for Updates…, answered by the command: installs what it finds
 //   grids-cli --version | --help
 //
-// Every item of the menu is a command (2026-12-09: the windowed apps get full command-line control beside their window,
+// Every control of the window is a command (2026-12-09: the windowed apps get full command-line control beside their window,
 // dev/apps.md «CLI editions»), nothing more.
 
 import AppKit
 import Security
+import ServiceManagement
 
 private let gridsCliName = "grids-cli"
 
@@ -204,6 +208,7 @@ private func gridsRequest(_ command: String, wait: Double = 0, timeout: Double =
 }
 
 private var gridsID: String { gridsAppBundle.bundleIdentifier ?? "com.geragaraza.grids" }
+private var gridsLogin: SMAppService { SMAppService.agent(plistName: "\(gridsID).login.plist") }
 private var gridsVersion: String { gridsAppBundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0" }
 
 private func gridsOthers() -> [NSRunningApplication] {
@@ -277,12 +282,14 @@ private func gridsOne(_ command: String) -> Never {
     let rest = Array(rawArgs.dropFirst())
     let usage = """
     Usage: \(gridsCliName) lines [WxH] [--mode all|halves|golden|thirds|fine] [--scale N] [--json]   guide coordinates of the main screen, or of a size (Grids need not run)
-           \(gridsCliName) show [all|halves|golden|thirds|fine]   shows the grid, in a mode (the menu's modes) or the one it had
-           \(gridsCliName) hide | toggle                          hides the grid / shows or hides it
-           \(gridsCliName) dragging on | off                       the grid only while something is dragged with ⌃⌥ held (⌃⌥ While Dragging)
-           \(gridsCliName) status [--json]                        version, running, grid shown, mode
-           \(gridsCliName) start | stop                           opens Grids / quits it (Quit Grids)
-           \(gridsCliName) update                                 checks for an update now and installs it (Check for Updates…)
+           \(gridsCliName) show [all|halves|golden|thirds|fine]       shows the grid for good (Always), in a mode or the one it had
+           \(gridsCliName) dragging [all|halves|golden|thirds|fine]   shows it only while something is dragged with the keys held (While Dragging)
+           \(gridsCliName) keys ctrl+opt                              which keys: any of fn, ctrl, opt, shift, cmd, with or without one more (cmd+shift+g, f6)
+           \(gridsCliName) hide | toggle                              no grid (None) / none or as it was
+           \(gridsCliName) login on | off                             Open at Login
+           \(gridsCliName) status [--json]                            version, running, grid on the screen now, mode, when it shows, keys, Open at Login
+           \(gridsCliName) start | stop                               opens Grids without its window / quits it
+           \(gridsCliName) update                                     checks for an update now and installs it (Check for Updates…)
            \(gridsCliName) --version | --help
     """
     guard let cmd = rest.first else {
@@ -294,11 +301,11 @@ private func gridsOne(_ command: String) -> Never {
         print(usage); exit(0)
     case "--version", "-V":
         print("Grids \(gridsVersion)"); exit(0)
-    case "lines", "show", "hide", "toggle", "status", "start", "stop", "update", "dragging":
+    case "lines", "show", "hide", "toggle", "status", "start", "stop", "update", "dragging", "keys", "login":
         break
     default:
         // Typed in a terminal, a word it does not know (`Grids stauts`) drew a second grid over the first.
-        if named || cmd.hasPrefix("--") || !gridsAnswersForItself() { grFail(usage) }
+        if named || cmd.hasPrefix("--") && !["--login", "--background"].contains(cmd) || !gridsAnswersForItself() { grFail(usage) }
         return false
     }
     if gridsAnswersForItself() {
@@ -375,26 +382,42 @@ private func gridsOne(_ command: String) -> Never {
         let running = gridsRequest("status") { state, text in if state == "ok" { reply = text } else { refusal = text } }
         // Running and not answering is said, not filled in: it read «visible: no, mode: all» off a Grids that had refused.
         if running && reply == nil || !running && !gridsOthers().isEmpty { grFail("Grids is running. \(refusal)") }
-        var visible = false, mode = "all"
-        if let parts = reply?.split(separator: " "), parts.count >= 2 { visible = parts[0] == "on"; mode = String(parts[1]) }
+        let parts = (reply ?? "").split(separator: " ").map(String.init)
+        let login = gridsLogin.status == .enabled
         if json {
-            grJSON(["version": gridsVersion, "running": running, "visible": visible, "mode": mode])
+            var out: [String: Any] = ["version": gridsVersion, "running": running, "visible": parts.first == "on", "openAtLogin": login]
+            if parts.count == 4 { out["mode"] = parts[1]; out["shows"] = parts[2]; out["keys"] = parts[3] }
+            grJSON(out)
         }
         print("version: \(gridsVersion)")
         print("running: \(running ? "yes" : "no")")
-        if running { print("visible: \(visible ? "yes" : "no")\nmode: \(mode)") }
+        if parts.count == 4 { print("visible: \(parts[0] == "on" ? "yes" : "no")\nmode: \(parts[1])\nshows: \(parts[2])\nkeys: \(parts[3])") }
+        print("openAtLogin: \(login ? "yes" : "no")")
         exit(0)
 
-    case "show":
+    case "show", "dragging":
         guard tail.count <= 1 else { grFail(usage) }
         // Without a mode the one it had, as the running Grids itself takes a bare «show».
-        guard let m = tail.first else { gridsOne("show") }
+        guard let m = tail.first else { gridsOne(cmd) }
         guard modeFromSlug(m) != nil else { grFail(usage) }
-        gridsOne("show \(m)")
+        gridsOne("\(cmd) \(m)")
 
-    case "dragging":
+    case "keys":
+        guard tail.count == 1, let h = Hold(words: tail[0]) else { grFail(usage) }
+        gridsOne("keys \(h.words)")
+
+    case "login":
         guard tail == ["on"] || tail == ["off"] else { grFail(usage) }
-        gridsOne("dragging \(tail[0])")
+        do {
+            if tail == ["off"] { try gridsLogin.unregister() } else if gridsLogin.status != .requiresApproval { try gridsLogin.register() }
+        } catch {
+            // Off when it was off already is no fault.
+            if tail == ["on"] || gridsLogin.status == .enabled { grFail("Open at Login: \(error.localizedDescription)") }
+        }
+        if tail == ["on"], gridsLogin.status == .requiresApproval {
+            grFail("macOS wants your approval: System Settings > General > Login Items & Extensions, Grids.")
+        }
+        print("openAtLogin: \(gridsLogin.status == .enabled ? "yes" : "no")"); exit(0)
 
     case "hide", "toggle":
         guard tail.isEmpty else { grFail(usage) }
@@ -402,14 +425,14 @@ private func gridsOne(_ command: String) -> Never {
 
     case "start":
         guard tail.isEmpty else { grFail(usage) }
-        // One that runs and does not listen yet is waited for: opened again, it would hide its grid.
+        // One that runs and does not listen yet is waited for: opened again, it would show its window.
         let up = !gridsOthers().isEmpty
         if !gridsRequest("status", wait: up ? 5 : 0, { _, _ in }) {
             if up { grFail("Grids is running and does not answer: \(gridsCliName) stop, then start.") }
             // `open`: started by LaunchServices like a double-click, a normal app process and not a child of this one.
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-            p.arguments = ["-g", gridsAppBundle.bundlePath]
+            p.arguments = ["-g", gridsAppBundle.bundlePath, "--args", "--background"]
             do { try p.run() } catch { grFail("Grids could not be opened: \(error.localizedDescription)") }
             p.waitUntilExit()
             guard gridsRequest("status", wait: 10, { _, _ in }) else { grFail("Grids did not start.") }

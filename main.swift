@@ -1,11 +1,10 @@
 // Grids: a fixed, click-through grid over the whole screen, for placing windows and panels by
-// proportion in apps that have no snapping of their own. Open the app = grid on; quit = grid gone.
-// Nothing of the grid is saved (only Sparkle keeps its last update check), nothing resizes: every launch starts
-// with All, on the full screen.
-// It lives in the menu bar, not the Dock (LSUIElement).
+// proportion in apps that have no snapping of their own. Opening the app shows its one window (settings.swift), where the
+// grid is chosen and whether it always stands or comes only while something is dragged with keys held (drag.swift).
+// Closing the window leaves the app working, with nothing in the Dock or the menu bar (LSUIElement).
 //
 // Colours are Apple's system colours (NSColor.system*, resolved by macOS for the current
-// appearance), in rainbow order from the coarsest division to the finest, and the menu follows the
+// appearance), in rainbow order from the coarsest division to the finest, and the window follows the
 // same order: red 1/2, orange 1/4, yellow golden ratio, green 1/3, blue 8 pt grid (8 pt is Apple's
 // layout step).
 // Each line is exactly 1 device pixel on a pixel boundary; a half-transparent black pixel beside it
@@ -13,10 +12,6 @@
 // corner, exactly as drawn (a .5 means the line sits on the odd device pixel).
 
 import AppKit
-
-// The interface is in English only (2026-11-15; ru and uk from 2026-11-08 to then): L() returns its English key.
-// Terms as macOS and the site name them (Quit, Check for Updates… read from macOS's own .loctable files).
-func L(_ s: String) -> String { NSLocalizedString(s, comment: "") }
 
 enum Mode: Int, CaseIterable {
     case all, halves, golden, thirds, fine
@@ -99,111 +94,83 @@ final class GridView: NSView {
     }
 }
 
-/// Whether something is being dragged, in any app, with ⌃⌥ held. The mouse alone is watched and the state of the keys looked
-/// at, which needs no permission. Why the keys: nobody tells what is dragged, and a grid at every drag came with files, sliders
-/// and selections too (the author's trial, 2026-12-26). They are pressed once the drag has begun: ⌃ before the button is a
-/// right click.
-@MainActor final class DragWatch {
-    private(set) var dragging = false   // with the key
-    var changed: () -> Void = {}
-    private var monitor: Any?, poll: Timer?
+@MainActor final class App: NSObject, NSApplicationDelegate {
+    private var windows: [NSWindow] = []
+    private(set) var mode = UserDefaults.standard.string(forKey: "grid").flatMap(modeFromSlug) ?? .all
+    private(set) var on = UserDefaults.standard.object(forKey: "on") as? Bool ?? true   // false: None
+    private(set) var whileDragging = UserDefaults.standard.bool(forKey: "whileDragging")
+    let drag = DragWatch()
+    var visible: Bool { on && (!whileDragging || drag.dragging) }
+    private let control = GridsControl()
+    private var window: AppWindow?
+    private var settings: SettingsRows?
 
-    func start() {
-        guard monitor == nil else { return }
-        monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDragged, .leftMouseUp]) { [weak self] _ in
-            MainActor.assumeIsolated { self?.look() }
+    /// Every change of what is shown goes through here, from the window and from the command line.
+    func set(mode: Mode? = nil, on: Bool? = nil, whileDragging: Bool? = nil, hold: Hold? = nil) {
+        if let mode { self.mode = mode }
+        if let on { self.on = on }
+        if let whileDragging { self.whileDragging = whileDragging }
+        if let hold { drag.hold = hold }
+        let d = UserDefaults.standard
+        d.set(modeSlug(self.mode), forKey: "grid"); d.set(self.on, forKey: "on"); d.set(self.whileDragging, forKey: "whileDragging")
+        apply()
+    }
+
+    private func apply() {
+        if on && whileDragging { drag.start() } else { drag.stop() }
+        show()
+        settings?.refresh()
+    }
+
+    private func show() {
+        windows.forEach {
+            ($0.contentView as? GridView)?.mode = mode
+            if visible { $0.orderFrontRegardless() } else { $0.orderOut(nil) }
         }
     }
 
-    func stop() {
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
-        poll?.invalidate(); poll = nil
-        tell(false)
-    }
-
-    private func look() {
-        let down = NSEvent.pressedMouseButtons & 1 != 0
-        if down, poll == nil {
-            // The key goes down and up while the mouse stands still, and its events are not told without a permission; the
-            // button's release can be kept from us (a panel of the system's takes it). Only while the button is down.
-            let t = Timer(timeInterval: 0.03, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.look() } }
-            RunLoop.main.add(t, forMode: .common)
-            poll = t
-        } else if !down { poll?.invalidate(); poll = nil }
-        tell(down && NSEvent.modifierFlags.isSuperset(of: [.control, .option]))
-    }
-
-    private func tell(_ now: Bool) {
-        guard now != dragging else { return }
-        dragging = now
-        changed()
-    }
-}
-
-@MainActor final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
-    var windows: [NSWindow] = []
-    var mode = Mode.all
-    var on = true
-    /// ⌃ While Dragging: the grid is there while something is dragged with ⌃⌥ held. Kept over a launch: it is meant to be left running.
-    var whileDragging = UserDefaults.standard.bool(forKey: "whileDragging") {
-        didSet { UserDefaults.standard.set(whileDragging, forKey: "whileDragging"); watch() }
-    }
-    let drag = DragWatch()
-    var visible: Bool { on && (!whileDragging || drag.dragging) }
-    /// Shown for good or hidden, whatever While Dragging had said.
-    func toggle() { let show = !visible; if whileDragging { whileDragging = false }; on = show; applyState() }
-    func watch() { if whileDragging { drag.start() } else { drag.stop() } }
-    let control = GridsControl()
-
     func applicationDidFinishLaunching(_ n: Notification) {
-        drag.changed = { [weak self] in self?.applyState() }
-        watch()
-        statusMenu()
+        drag.changed = { [weak self] in self?.show() }
         build()
-        _ = Updates.shared   // starts the daily check
+        apply()
+        let rows = SettingsRows(app: self)
+        settings = rows
+        window = AppWindow(name: "Grids", github: "https://github.com/geragarazagh/grids", extra: rows, keys: { [weak rows] in rows?.takes($0) ?? false })
+        window?.onLeave = { [weak rows] in rows?.stopRecording() }
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
-                                               object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.build() } }
+                                               object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.build(); self?.settings?.refresh() } }
         control.handle = { [weak self] cmd, r in if let self { self.handleControl(cmd, r) } else { r.end("error", "Grids is not ready.") } }
         control.start()
     }
 
-    // Open the app = grid on, also when it runs with the grid hidden. Opened with the grid on, it hides it, as picking the
-    // ticked mode does: with the icon lost behind the notch there was no way to be rid of it.
     func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        toggle()
-        Updates.shared.appOpened()
+        window?.show()
         return false
     }
 
     func applicationWillTerminate(_ n: Notification) { control.stop() }
 
-    func applyState() {
-        windows.forEach {
-            ($0.contentView as? GridView)?.mode = mode
-            if visible { $0.orderFrontRegardless() } else { $0.orderOut(nil) }
-        }
-        item.menu?.items.forEach { if $0.action == #selector(pick(_:)) { $0.state = on && $0.tag == mode.rawValue ? .on : .off } }
-        draggingItem?.state = whileDragging ? .on : .off
-    }
-
-    func handleControl(_ cmd: String, _ r: ControlReply) {
+    private func handleControl(_ cmd: String, _ r: ControlReply) {
         let parts = cmd.split(separator: " ").map(String.init)
+        let named = parts.count > 1 ? modeFromSlug(parts[1]) : nil
+        func said() -> String { !on ? "Hidden." : whileDragging ? "While dragging with \(drag.hold.words): \(modeSlug(mode))" : "Shown: \(modeSlug(mode))" }
         switch parts.first {
-        case "status": r.end("ok", "\(visible ? "on" : "off") \(modeSlug(mode))")
-        case "hide": whileDragging = false; on = false; applyState(); r.end("ok", "Hidden.")
-        case "toggle": toggle(); r.end("ok", on ? "Shown: \(modeSlug(mode))" : "Hidden.")
-        case "show":
-            if parts.count > 1, let m = modeFromSlug(parts[1]) { mode = m }
-            whileDragging = false; on = true; applyState(); r.end("ok", "Shown: \(modeSlug(mode))")
-        case "dragging":
-            whileDragging = parts.last == "on"; on = true; applyState(); r.end("ok", whileDragging ? "While dragging." : "Always.")
-        case "update": Updates.shared.checkAsked(r)
-        default: r.end("error", "Unknown command.")
+        case "status": return r.end("ok", "\(visible ? "on" : "off") \(modeSlug(mode)) \(!on ? "none" : whileDragging ? "dragging" : "always") \(drag.hold.words)")
+        case "hide": set(on: false)
+        case "toggle": set(on: !on)
+        case "show": set(mode: named, on: true, whileDragging: false)
+        case "dragging": set(mode: named, on: true, whileDragging: true)
+        case "keys":
+            guard parts.count == 2, let h = Hold(words: parts[1]) else { return r.end("error", "Unknown keys.") }
+            set(hold: h)
+            return r.end("ok", "Keys: \(h.words)")
+        case "update": return Updates.shared.checkAsked(r)
+        default: return r.end("error", "Unknown command.")
         }
+        r.end("ok", said())
     }
 
-    func build() {
+    private func build() {
         windows.forEach { $0.orderOut(nil) }
         windows = NSScreen.screens.map { scr in
             let w = NSWindow(contentRect: scr.frame, styleMask: .borderless, backing: .buffered, defer: false)
@@ -211,6 +178,7 @@ final class GridView: NSView {
             w.isOpaque = false; w.backgroundColor = .clear; w.hasShadow = false
             w.ignoresMouseEvents = true
             w.level = .screenSaver
+            w.canHide = false   // closing the settings hides the app (window.swift), and the grid is to stay
             w.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
             let v = GridView(frame: CGRect(origin: .zero, size: scr.frame.size)); v.mode = mode
             w.contentView = v
@@ -218,51 +186,13 @@ final class GridView: NSView {
             return w
         }
     }
-
-    var item: NSStatusItem!
-    var draggingItem: NSMenuItem?
-    @objc func pickDragging() { whileDragging.toggle(); on = true; applyState() }
-
-    func statusMenu() {
-        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        let img = NSImage(systemSymbolName: "rectangle.split.3x3", accessibilityDescription: "Grids")!
-        img.isTemplate = true
-        item.button?.image = img
-        let m = NSMenu()
-        for k in Mode.allCases {
-            let i = NSMenuItem(title: k.title, action: #selector(pick(_:)), keyEquivalent: "")
-            i.tag = k.rawValue; i.target = self; i.state = k == mode ? .on : .off
-            m.addItem(i)
-            if k == .all { m.addItem(.separator()) }
-        }
-        m.addItem(.separator())
-        let d = NSMenuItem(title: L("⌃⌥ While Dragging"), action: #selector(pickDragging), keyEquivalent: "")
-        d.target = self; d.state = whileDragging ? .on : .off
-        m.addItem(d); draggingItem = d
-        m.addItem(.separator())
-        let u = NSMenuItem(title: L("Check for Updates…"), action: #selector(Updates.check), keyEquivalent: "")
-        u.target = Updates.shared
-        m.addItem(u)
-        m.addItem(NSMenuItem(title: L("Quit Grids"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
-        m.delegate = self
-        item.menu = m
-    }
-
-    // Opening the menu is opening the app: an update waiting behind other windows comes to the front.
-    func menuDidClose(_ menu: NSMenu) { Updates.shared.appOpened() }
-
-    // Picking the checked mode again turns the grid off without quitting:
-    // no ticks = nothing on screen; any mode brings it back.
-    @objc func pick(_ i: NSMenuItem) {
-        let k = Mode(rawValue: i.tag)!
-        on = whileDragging || !(on && k == mode)   // under While Dragging a mode is only chosen
-        mode = k
-        applyState()
-    }
 }
 
+_ = MainActor.assumeIsolated { runGridsCLI(CommandLine.arguments) }
+startInBackgroundIfAtLogin()
+handOverToRunningCopy()
+
 MainActor.assumeIsolated {
-    _ = runGridsCLI(CommandLine.arguments)
     let app = NSApplication.shared
     let d = App(); app.delegate = d
     app.setActivationPolicy(.accessory)
