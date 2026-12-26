@@ -19,7 +19,7 @@ defaults read /Applications/Grids.app/Contents/Info CFBundleShortVersionString
 /Applications/Grids.app/Contents/MacOS/Grids --help
 ```
 
-`grids-cli` exists only in versions that have the command line, so it is safe to try first. Run the third line only if the second prints 1.4 or newer (`start`, `stop` and `update` need 1.5); if it prints an older version, tell the user once to update Grids (Check for Updates in its menu, or `brew upgrade --cask geragarazagh/tap/grids`) and stop. If none works, tell the user how to install it (`brew install geragarazagh/tap/grids`) and stop.
+`grids-cli` exists only in versions that have the command line, so it is safe to try first. Run the third line only if the second prints 1.4 or newer (`start`, `stop` and `update` need 1.5; `dragging`, `keys` and `login` need a version later than 1.6); if it prints an older version, tell the user once to update Grids (Check for Updates… in Grids, or `brew upgrade --cask geragarazagh/tap/grids`) and stop. If none works, tell the user how to install it (`brew install geragarazagh/tap/grids`) and stop.
 
 ## Common tasks
 
@@ -29,12 +29,15 @@ defaults read /Applications/Grids.app/Contents/Info CFBundleShortVersionString
    grids-cli lines 1728x1117 --mode golden --json
    ```
    Modes: `all`, `halves`, `golden`, `thirds`, `fine`.
-2. **Control the running overlay** (`show`, `hide`, `toggle` need Grids running; `start` opens it):
+2. **Control the running overlay** (all but `start`, `status` and `login` need Grids running; what is set is kept):
    ```sh
    grids-cli start
    grids-cli show golden   # without a mode: the one it had
+   grids-cli dragging thirds   # only while something is dragged with the keys held
+   grids-cli keys ctrl+opt     # those keys: any of fn, ctrl, opt, shift, cmd, with or without one more (cmd+shift+g, f6)
    grids-cli hide
    grids-cli toggle
+   grids-cli login on
    grids-cli status --json
    grids-cli stop
    ```

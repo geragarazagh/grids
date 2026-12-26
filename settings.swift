@@ -65,13 +65,11 @@ import AppKit
 @MainActor final class SettingsRows: NSView {
     private unowned let app: App
     private var tiles: [GridTile] = []
-    private let grids = NSPopUpButton(frame: .zero, pullsDown: false)
     private let shows = NSSegmentedControl(labels: [L("Always"), L("While Dragging")], trackingMode: .selectOne, target: nil, action: nil)
     private let keysButton = NSButton(title: "", target: nil, action: nil)
     private var labels: [NSTextField] = []
     private var recording = false
     private var held = NSEvent.ModifierFlags()   // everything held at once since the keys were last all up
-    static let plain = UserDefaults.standard.bool(forKey: "plain")   // draft: the grid from a pop-up menu
 
     init(app: App) {
         self.app = app
@@ -79,8 +77,7 @@ import AppKit
         let s = NSScreen.main?.frame.size ?? NSSize(width: 1728, height: 1117)
         let gap: CGFloat = 12, w = (W - 2 * M - 2 * gap) / 3, h = (w * s.height / s.width).rounded()
         let o = GridTile.shadow, tall = h + 17 + 2 * o
-        let block = Self.plain ? pitch : 2 * tall + 8
-        super.init(frame: NSRect(x: 0, y: 0, width: W, height: 2 * pitch + block + (Self.plain ? 0 : 10)))
+        super.init(frame: NSRect(x: 0, y: 0, width: W, height: 2 * pitch + 10 + 2 * tall + 8))
 
         // Label and control of one row, y from the bottom, on the same lines as Open at Login below.
         func row(_ y: CGFloat, _ label: String, _ control: NSControl) {
@@ -100,20 +97,12 @@ import AppKit
         shows.frame.origin = NSPoint(x: W - M - shows.frame.width, y: pitch + (36 - shows.frame.height) / 2)
         row(pitch, L("Show"), shows)
 
-        if Self.plain {
-            for m in Mode.allCases { grids.addItem(withTitle: m.title) }
-            grids.menu?.addItem(.separator()); grids.addItem(withTitle: L("None"))
-            grids.target = self; grids.action = #selector(pickPopUp)
-            grids.frame = NSRect(x: W - M - 160, y: 2 * pitch + 4, width: 160, height: 28)
-            row(2 * pitch, L("Grid"), grids)
-        } else {
-            for (i, m) in (Mode.allCases.map { Optional($0) } + [nil]).enumerated() {
-                let x = M + CGFloat(i % 3) * (w + gap) - o
-                let y = 2 * pitch + 10 + (i < 3 ? tall + 8 : 0)
-                let t = GridTile(m, frame: NSRect(x: x, y: y, width: w + 2 * o, height: tall))
-                t.target = self; t.action = #selector(pickTile(_:))
-                addSubview(t); tiles.append(t)
-            }
+        for (i, m) in (Mode.allCases.map { Optional($0) } + [nil]).enumerated() {
+            let x = M + CGFloat(i % 3) * (w + gap) - o
+            let y = 2 * pitch + 10 + (i < 3 ? tall + 8 : 0)
+            let t = GridTile(m, frame: NSRect(x: x, y: y, width: w + 2 * o, height: tall))
+            t.target = self; t.action = #selector(pickTile(_:))
+            addSubview(t); tiles.append(t)
         }
         refresh()
     }
@@ -122,7 +111,6 @@ import AppKit
     /// Shows the app's state, whoever changed it.
     func refresh() {
         for t in tiles { t.state = (app.on ? app.mode : nil) == t.mode ? .on : .off }
-        if Self.plain { grids.selectItem(withTitle: app.on ? app.mode.title : L("None")) }
         shows.selectedSegment = app.whileDragging ? 1 : 0
         shows.isEnabled = app.on
         let keys = app.on && app.whileDragging
@@ -130,12 +118,11 @@ import AppKit
         keysButton.isEnabled = keys
         keysButton.title = recording ? L("Press the keys") : app.drag.hold.title
         keysButton.state = recording ? .on : .off
-        for (l, on) in zip(labels, [keys, app.on, true]) { l.textColor = on ? .labelColor : .disabledControlTextColor }
+        for (l, on) in zip(labels, [keys, app.on]) { l.textColor = on ? .labelColor : .disabledControlTextColor }
         needsDisplay = true
     }
 
     @objc private func pickTile(_ t: GridTile) { app.set(mode: t.mode, on: t.mode != nil) }
-    @objc private func pickPopUp() { let i = grids.indexOfSelectedItem; app.set(mode: Mode(rawValue: i), on: i < Mode.allCases.count) }
     @objc private func pickShows() { app.set(whileDragging: shows.selectedSegment == 1) }
 
     // MARK: recording the keys
