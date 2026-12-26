@@ -14,7 +14,8 @@ struct Hold: Equatable {
     var mods: NSEvent.ModifierFlags
     var key: Int?   // virtual key code: a physical key, the same in every keyboard layout
 
-    static let usual = Hold(checked: [.control, .option])
+    /// Not ⌃⌥, which it was at first: macOS tiles a window dragged with ⌥ held, ⌃ beside it or not (seen on 27, 2026-12-26).
+    static let usual = Hold(checked: [.control, .shift])
     private init(checked mods: NSEvent.ModifierFlags) { self.mods = mods; key = nil }
     static let known: [(flag: NSEvent.ModifierFlags, sign: String, words: [String], carbon: Int)] = [
         (.function, "fn ", ["fn"], 0), (.control, "⌃", ["ctrl", "control"], controlKey), (.option, "⌥", ["opt", "option", "alt"], optionKey),

@@ -4,7 +4,7 @@
 //   grids-cli lines [WxH] [--mode all|halves|golden|thirds|fine] [--json]
 //   grids-cli show [all|halves|golden|thirds|fine]
 //   grids-cli dragging [all|halves|golden|thirds|fine]
-//   grids-cli keys ctrl+opt         pressed once the drag has begun
+//   grids-cli keys ctrl+shift       pressed once the drag has begun
 //   grids-cli hide | toggle
 //   grids-cli login on | off
 //   grids-cli status [--json]
@@ -284,7 +284,7 @@ private func gridsOne(_ command: String) -> Never {
     Usage: \(gridsCliName) lines [WxH] [--mode all|halves|golden|thirds|fine] [--scale N] [--json]   guide coordinates of the main screen, or of a size (Grids need not run)
            \(gridsCliName) show [all|halves|golden|thirds|fine]       shows the grid for good (Always), in a mode or the one it had
            \(gridsCliName) dragging [all|halves|golden|thirds|fine]   shows it only while something is dragged with the keys held (While Dragging)
-           \(gridsCliName) keys ctrl+opt                              which keys: any of fn, ctrl, opt, shift, cmd, with or without one more (cmd+shift+g, f6); pressed once the drag has begun
+           \(gridsCliName) keys ctrl+shift                            which keys: any of fn, ctrl, opt, shift, cmd, with or without one more (cmd+shift+g, f6); pressed once the drag has begun
            \(gridsCliName) hide | toggle                              no grid (None) / none or as it was
            \(gridsCliName) login on | off                             Open at Login
            \(gridsCliName) status [--json]                            version, running, grid on the screen now, mode, when it shows, keys, Open at Login

@@ -34,7 +34,7 @@ defaults read /Applications/Grids.app/Contents/Info CFBundleShortVersionString
    grids-cli start
    grids-cli show golden   # stands for good (Always); without a mode: the one it had
    grids-cli dragging thirds   # only while something is dragged with the keys held
-   grids-cli keys ctrl+opt     # those keys, pressed once the drag has begun: any of fn, ctrl, opt, shift, cmd, with or without one more (cmd+shift+g, f6)
+   grids-cli keys ctrl+shift   # those keys, pressed once the drag has begun: any of fn, ctrl, opt, shift, cmd, with or without one more (cmd+shift+g, f6)
    grids-cli hide
    grids-cli toggle
    grids-cli login on      # Open at Login

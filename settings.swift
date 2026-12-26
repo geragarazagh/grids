@@ -100,7 +100,7 @@ import AppKit
         shows.sizeToFit()
         shows.frame.origin = NSPoint(x: W - M - shows.frame.width, y: pitch + (36 - shows.frame.height) / 2)
         row(pitch, L("Show"), shows)
-        // As wide as the control above it, of which it is the end of the sentence: Show While Dragging, Holding ⌃⌥.
+        // As wide as the control above it, of which it is the end of the sentence: Show While Dragging, Holding ⌃⇧.
         keysButton.frame = NSRect(x: shows.frame.minX, y: 4, width: shows.frame.width, height: 28)
         row(0, L("Holding"), keysButton)
 
