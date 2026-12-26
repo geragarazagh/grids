@@ -5,7 +5,7 @@
 //   newest GitHub release. Nothing about the Mac is sent. A newer version is shown in Sparkle's window
 //   and installed only when the person clicks Install Update; nothing is downloaded before that
 //   (SUAllowsAutomaticUpdates is off, so Sparkle doesn't offer to do it by itself either).
-// - `grids-cli update` is the menu's Check for Updates… typed in a terminal: the command itself is the person's yes, so
+// - `grids-cli update` is the window's Check for Updates… typed in a terminal: the command itself is the person's yes, so
 //   that one check answers Sparkle's questions by itself (install) and sends each step back to the command over the
 //   control socket instead of showing a window. Every other check goes to Sparkle's standard window as before: the user
 //   driver below passes each call on to SPUStandardUserDriver unless the running check was asked by the command.
@@ -100,6 +100,15 @@ private final class Driver: SPUStandardUserDriver {
         if state == "progress" { r.send(state, text) } else { r.end(state, text); asked = nil }
     }
 
+    /// Sparkle opens the updated app as a person would, with no word of its own: the moment is kept for the next launch. Two
+    /// minutes at most, so that an install that failed does not swallow a real opening later.
+    private static func markRelaunch() { UserDefaults.standard.set(Date(), forKey: "updating") }
+    static func cameByUpdate() -> Bool {
+        let d = UserDefaults.standard
+        defer { d.removeObject(forKey: "updating") }
+        return (d.object(forKey: "updating") as? Date).map { (0..<120).contains(-$0.timeIntervalSinceNow) } ?? false
+    }
+
     private var name: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "The app" }
 
     // MARK: SPUStandardUserDriverDelegate
@@ -185,7 +194,11 @@ private final class Driver: SPUStandardUserDriver {
     }
 
     func showReady(toInstallAndRelaunch choice: @escaping (SPUUserUpdateChoice) -> Void) {
-        guard asked != nil else { return standard.showReady(toInstallAndRelaunch: choice) }
+        guard asked != nil else { return standard.showReady { answer in
+            if answer == .install { Self.markRelaunch() }
+            choice(answer)
+        } }
+        Self.markRelaunch()
         reply("installing", "\(found ?? "new") Installing \(name) \(found ?? "update"); it opens again by itself.")
         choice(.install)
     }

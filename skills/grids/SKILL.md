@@ -32,15 +32,16 @@ defaults read /Applications/Grids.app/Contents/Info CFBundleShortVersionString
 2. **Control the running overlay** (all but `start`, `status` and `login` need Grids running; what is set is kept):
    ```sh
    grids-cli start
-   grids-cli show golden   # without a mode: the one it had
+   grids-cli show golden   # stands for good (Always); without a mode: the one it had
    grids-cli dragging thirds   # only while something is dragged with the keys held
-   grids-cli keys ctrl+opt     # those keys: any of fn, ctrl, opt, shift, cmd, with or without one more (cmd+shift+g, f6)
+   grids-cli keys ctrl+opt     # those keys, pressed once the drag has begun: any of fn, ctrl, opt, shift, cmd, with or without one more (cmd+shift+g, f6)
    grids-cli hide
    grids-cli toggle
-   grids-cli login on
+   grids-cli login on      # Open at Login
    grids-cli status --json
    grids-cli stop
    ```
+   Grids has no Dock or menu bar icon: closing its window leaves it working, opening the app again shows the window, `stop` or its Quit button ends it.
 3. **Update** (Grids running): `grids-cli update` checks now and installs a newer version without a window, printing each step; Grids opens again by itself. Exit 0 when up to date or updated.
 
 ## Rebuilding from source

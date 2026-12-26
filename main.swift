@@ -45,7 +45,7 @@ func guides(_ m: Mode) -> [Guide] {
 }
 
 final class GridView: NSView {
-    var mode = Mode.all { didSet { needsDisplay = true } }
+    var mode = Mode.all { didSet { if mode != oldValue { needsDisplay = true } } }
     override var isFlipped: Bool { true }
 
     override func draw(_ dirty: NSRect) {

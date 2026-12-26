@@ -45,7 +45,8 @@ func handOverToRunningCopy() {
     let mine = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
     func shows(_ pid: pid_t) -> Bool {   // an ordinary window on screen; owner and layer need no permission
         let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-        return list.contains { ($0[kCGWindowOwnerPID as String] as? pid_t) == pid && ($0[kCGWindowLayer as String] as? Int) == 0 }
+        // In front it stands over the grid (windowDidBecomeKey), the grids themselves one level lower.
+        return list.contains { ($0[kCGWindowOwnerPID as String] as? pid_t) == pid && [0, AppWindow.overGrid.rawValue].contains($0[kCGWindowLayer as String] as? Int ?? -1) }
     }
     for running in others {
         // An older one is not shown to somebody who has just opened the newer.
@@ -145,15 +146,14 @@ final class AppIconView: NSImageView {
             return e
         }
         // Open at Login stays off until a person turns it on: an app adds nothing to their login items by itself.
-        // The switch is in this window, which the first launch shows.
-        let d = UserDefaults.standard
-        let first = !d.bool(forKey: "launched")
-        if first { d.set(true, forKey: "launched") }
-        if first || !CommandLine.arguments.contains("--background") { show() }
+        // An update started from here opens the app again by itself, which is nobody opening it.
+        if !CommandLine.arguments.contains("--background") && !Updates.cameByUpdate() { show() }
     }
 
     func build() {
         panel.isReleasedWhenClosed = false
+        panel.collectionBehavior = .moveToActiveSpace   // left open on another desktop, it comes to the one it is asked for on
+        panel.autorecalculatesKeyViewLoop = true        // Tab goes as the eye does, not in the order the rows were made
         panel.hidesOnDeactivate = false
         panel.delegate = self
         panel.title = name   // for VoiceOver; the window itself shows the name under the icon
@@ -248,8 +248,11 @@ final class AppIconView: NSImageView {
         NSApp.windows.contains { $0.isVisible && $0 !== gone && $0.styleMask.contains(.titled) }
     }
 
-    func windowDidResignKey(_ n: Notification) { onLeave?() }
-    func windowDidBecomeKey(_ n: Notification) { refreshLogin(); onShow?() }
+    /// While one chooses in it, the window stands over the grid, whose lines ran across its controls; behind other windows it
+    /// is an ordinary one.
+    nonisolated static let overGrid = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
+    func windowDidResignKey(_ n: Notification) { panel.level = .normal; onLeave?() }
+    func windowDidBecomeKey(_ n: Notification) { panel.level = Self.overGrid; refreshLogin(); onShow?() }
 
     /// `status` is a synchronous XPC call to smd: on the main thread it held the window up to 2 s in a test machine each
     /// time it showed or became key (stress matrix 2026-11-27; the same fault in STT and Retyper). Asked off the main

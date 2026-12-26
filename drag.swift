@@ -52,7 +52,7 @@ struct Hold: Equatable {
         get { UserDefaults.standard.string(forKey: "hold").flatMap { Hold(raw: $0) } ?? .usual }
         set { UserDefaults.standard.set("\(newValue.mods.rawValue) \(newValue.key ?? -1)", forKey: "hold") }
     }
-    private init?(raw: String) {
+    init?(raw: String) {
         let p = raw.split(separator: " ").map(String.init)
         guard p.count == 2, let m = UInt(p[0]), let k = Int(p[1]) else { return nil }
         self.init(mods: NSEvent.ModifierFlags(rawValue: m), key: k < 0 ? nil : k)

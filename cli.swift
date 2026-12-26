@@ -4,7 +4,7 @@
 //   grids-cli lines [WxH] [--mode all|halves|golden|thirds|fine] [--json]
 //   grids-cli show [all|halves|golden|thirds|fine]
 //   grids-cli dragging [all|halves|golden|thirds|fine]
-//   grids-cli keys ctrl+opt
+//   grids-cli keys ctrl+opt         pressed once the drag has begun
 //   grids-cli hide | toggle
 //   grids-cli login on | off
 //   grids-cli status [--json]
@@ -284,7 +284,7 @@ private func gridsOne(_ command: String) -> Never {
     Usage: \(gridsCliName) lines [WxH] [--mode all|halves|golden|thirds|fine] [--scale N] [--json]   guide coordinates of the main screen, or of a size (Grids need not run)
            \(gridsCliName) show [all|halves|golden|thirds|fine]       shows the grid for good (Always), in a mode or the one it had
            \(gridsCliName) dragging [all|halves|golden|thirds|fine]   shows it only while something is dragged with the keys held (While Dragging)
-           \(gridsCliName) keys ctrl+opt                              which keys: any of fn, ctrl, opt, shift, cmd, with or without one more (cmd+shift+g, f6)
+           \(gridsCliName) keys ctrl+opt                              which keys: any of fn, ctrl, opt, shift, cmd, with or without one more (cmd+shift+g, f6); pressed once the drag has begun
            \(gridsCliName) hide | toggle                              no grid (None) / none or as it was
            \(gridsCliName) login on | off                             Open at Login
            \(gridsCliName) status [--json]                            version, running, grid on the screen now, mode, when it shows, keys, Open at Login
@@ -382,7 +382,11 @@ private func gridsOne(_ command: String) -> Never {
         let running = gridsRequest("status") { state, text in if state == "ok" { reply = text } else { refusal = text } }
         // Running and not answering is said, not filled in: it read «visible: no, mode: all» off a Grids that had refused.
         if running && reply == nil || !running && !gridsOthers().isEmpty { grFail("Grids is running. \(refusal)") }
-        let parts = (reply ?? "").split(separator: " ").map(String.init)
+        // Not running: what it will come up with, from its settings.
+        func kept(_ key: String) -> Any? { CFPreferencesCopyAppValue(key as CFString, gridsID as CFString) }
+        let shows = (kept("on") as? Bool ?? true) ? (kept("whileDragging") as? Bool ?? false) ? "dragging" : "always" : "none"
+        let hold = (kept("hold") as? String).flatMap { Hold(raw: $0) } ?? .usual
+        let parts = reply?.split(separator: " ").map(String.init) ?? ["off", kept("grid") as? String ?? "all", shows, hold.words]
         let login = gridsLogin.status == .enabled
         if json {
             var out: [String: Any] = ["version": gridsVersion, "running": running, "visible": parts.first == "on", "openAtLogin": login]

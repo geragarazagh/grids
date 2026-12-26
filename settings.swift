@@ -42,14 +42,19 @@ import AppKit
                 for y in stride(from: step, to: r.height - 1, by: step) { NSRect(x: r.minX, y: snap(r.minY + y), width: r.width, height: px).fill() }
             }
             for g in guides(mode) {
+                // The black pixel beside each line is the grid's own: without it yellow is lost on white.
+                let x = snap(r.minX + r.width * g.f) - px, y = snap(r.minY + r.height * g.f) - px
+                NSColor.black.withAlphaComponent(0.5).setFill()
+                NSRect(x: x + 2 * px, y: r.minY, width: px, height: r.height).fill(using: .sourceOver)
+                NSRect(x: r.minX, y: y + 2 * px, width: r.width, height: px).fill(using: .sourceOver)
                 g.color.setFill()
-                NSRect(x: snap(r.minX + r.width * g.f) - px, y: r.minY, width: 2 * px, height: r.height).fill()
-                NSRect(x: r.minX, y: snap(r.minY + r.height * g.f) - px, width: r.width, height: 2 * px).fill()
+                NSRect(x: x, y: r.minY, width: 2 * px, height: r.height).fill()
+                NSRect(x: r.minX, y: y, width: r.width, height: 2 * px).fill()
             }
         }
         if isHighlighted { NSColor.black.withAlphaComponent(0.15).setFill(); r.fill(using: .sourceOver) }
         NSGraphicsContext.restoreGraphicsState()
-        NSColor.separatorColor.setStroke()
+        (dark ? NSColor.white : .black).withAlphaComponent(0.22).setStroke()   // the empty screen of None is told by its edge alone
         shape.lineWidth = 1; shape.stroke()
         if state == .on {
             let ring = NSBezierPath(roundedRect: r.insetBy(dx: -2.5, dy: -2.5), xRadius: 8.5, yRadius: 8.5)
@@ -75,7 +80,8 @@ import AppKit
         self.app = app
         let W: CGFloat = 340, M: CGFloat = 20, pitch: CGFloat = 34   // the window's own (window.swift)
         let s = NSScreen.main?.frame.size ?? NSSize(width: 1728, height: 1117)
-        let gap: CGFloat = 12, w = (W - 2 * M - 2 * gap) / 3, h = (w * s.height / s.width).rounded()
+        let left = M + 2   // where the text of a label begins
+        let gap: CGFloat = 12, w = (W - M - left - 2 * gap) / 3, h = (w * s.height / s.width).rounded()
         let o = GridTile.shadow, tall = h + 17 + 2 * o
         super.init(frame: NSRect(x: 0, y: 0, width: W, height: 2 * pitch + 10 + 2 * tall + 8))
 
@@ -89,16 +95,17 @@ import AppKit
         }
         keysButton.bezelStyle = .rounded
         keysButton.setButtonType(.pushOnPushOff)
-        keysButton.frame = NSRect(x: W - M - 160, y: 4, width: 160, height: 28)
         keysButton.target = self; keysButton.action = #selector(record)
-        row(0, L("Hold"), keysButton)
         shows.target = self; shows.action = #selector(pickShows)
         shows.sizeToFit()
         shows.frame.origin = NSPoint(x: W - M - shows.frame.width, y: pitch + (36 - shows.frame.height) / 2)
         row(pitch, L("Show"), shows)
+        // As wide as the control above it, of which it is the end of the sentence: Show While Dragging, Holding ⌃⌥.
+        keysButton.frame = NSRect(x: shows.frame.minX, y: 4, width: shows.frame.width, height: 28)
+        row(0, L("Holding"), keysButton)
 
         for (i, m) in (Mode.allCases.map { Optional($0) } + [nil]).enumerated() {
-            let x = M + CGFloat(i % 3) * (w + gap) - o
+            let x = left + CGFloat(i % 3) * (w + gap) - o
             let y = 2 * pitch + 10 + (i < 3 ? tall + 8 : 0)
             let t = GridTile(m, frame: NSRect(x: x, y: y, width: w + 2 * o, height: tall))
             t.target = self; t.action = #selector(pickTile(_:))
@@ -118,7 +125,8 @@ import AppKit
         keysButton.isEnabled = keys
         keysButton.title = recording ? L("Press the keys") : app.drag.hold.title
         keysButton.state = recording ? .on : .off
-        for (l, on) in zip(labels, [keys, app.on]) { l.textColor = on ? .labelColor : .disabledControlTextColor }
+        keysButton.setAccessibilityLabel("\(L("Holding")) \(keysButton.title)")
+        for (l, on) in zip(labels, [app.on, keys]) { l.textColor = on ? .labelColor : .disabledControlTextColor }
         needsDisplay = true
     }
 
