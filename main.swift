@@ -99,56 +99,45 @@ final class GridView: NSView {
     }
 }
 
-/// Whether something is being dragged, in any app: the mouse alone is watched, which needs no permission. What is dragged
-/// nobody tells; the pointer does tell a selection of text (the I-beam), and that is no dragging.
+/// Whether something is being dragged, in any app, with ⌃ held. The mouse alone is watched and the state of the keys looked
+/// at, which needs no permission. Why the key: nobody tells what is dragged, and a grid at every drag came with files, sliders
+/// and selections too (the author's trial, 2026-12-26). ⌃ is the one that changes no drag of macOS's own (⌥ copies and tiles,
+/// ⌘ moves, ⇧ keeps a line); pressed before the button it would be a right click, so it is pressed once the drag has begun.
 @MainActor final class DragWatch {
-    private(set) var dragging = false
+    private(set) var dragging = false   // with the key
     var changed: () -> Void = {}
-    private var monitor: Any?, from = NSPoint.zero, text = false, poll: Timer?
-    /// A click with a trembling hand is no drag.
-    private static let distance: CGFloat = 6
+    private var monitor: Any?, poll: Timer?
 
     func start() {
         guard monitor == nil else { return }
-        monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] e in
-            MainActor.assumeIsolated { self?.event(e.type) }
+        monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDragged, .leftMouseUp]) { [weak self] _ in
+            MainActor.assumeIsolated { self?.look() }
         }
     }
 
     func stop() {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
-        end()
+        poll?.invalidate(); poll = nil
+        tell(false)
     }
 
-    private func event(_ type: NSEvent.EventType) {
-        let at = NSEvent.mouseLocation
-        switch type {
-        case .leftMouseDown: end(); from = at; text = Self.overText
-        case .leftMouseDragged:
-            guard !dragging, !text, hypot(at.x - from.x, at.y - from.y) >= Self.distance else { return }
-            dragging = true
-            changed()
-            // The release can be kept from us (a panel of the system's takes it): the button itself is looked at too.
-            let t = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { if NSEvent.pressedMouseButtons & 1 == 0 { self?.end() } }
-            }
+    private func look() {
+        let down = NSEvent.pressedMouseButtons & 1 != 0
+        if down, poll == nil {
+            // The key goes down and up while the mouse stands still, and its events are not told without a permission; the
+            // button's release can be kept from us (a panel of the system's takes it). Only while the button is down.
+            let t = Timer(timeInterval: 0.03, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.look() } }
             RunLoop.main.add(t, forMode: .common)
             poll = t
-        default: end()
-        }
+        } else if !down { poll?.invalidate(); poll = nil }
+        tell(down && NSEvent.modifierFlags.contains(.control))
     }
 
-    private func end() {
-        poll?.invalidate(); poll = nil
-        guard dragging else { return }
-        dragging = false
+    private func tell(_ now: Bool) {
+        guard now != dragging else { return }
+        dragging = now
         changed()
-    }
-
-    private static var overText: Bool {
-        guard let c = NSCursor.currentSystem else { return false }
-        return [NSCursor.iBeam, .iBeamCursorForVerticalLayout].contains { $0.hotSpot == c.hotSpot && $0.image.size == c.image.size }
     }
 }
 
@@ -156,7 +145,7 @@ final class GridView: NSView {
     var windows: [NSWindow] = []
     var mode = Mode.all
     var on = true
-    /// While Dragging: the grid comes with a drag and goes with its end. Kept over a launch: it is meant to be left running.
+    /// ⌃ While Dragging: the grid is there while something is dragged with ⌃ held. Kept over a launch: it is meant to be left running.
     var whileDragging = UserDefaults.standard.bool(forKey: "whileDragging") {
         didSet { UserDefaults.standard.set(whileDragging, forKey: "whileDragging"); watch() }
     }
@@ -247,7 +236,7 @@ final class GridView: NSView {
             if k == .all { m.addItem(.separator()) }
         }
         m.addItem(.separator())
-        let d = NSMenuItem(title: L("While Dragging"), action: #selector(pickDragging), keyEquivalent: "")
+        let d = NSMenuItem(title: L("⌃ While Dragging"), action: #selector(pickDragging), keyEquivalent: "")
         d.target = self; d.state = whileDragging ? .on : .off
         m.addItem(d); draggingItem = d
         m.addItem(.separator())
