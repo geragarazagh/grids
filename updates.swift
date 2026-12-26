@@ -101,8 +101,9 @@ private final class Driver: SPUStandardUserDriver {
     }
 
     /// Sparkle opens the updated app as a person would, with no word of its own: the moment is kept for the next launch. Two
-    /// minutes at most, so that an install that failed does not swallow a real opening later.
-    private static func markRelaunch() { UserDefaults.standard.set(Date(), forKey: "updating") }
+    /// minutes at most, so that an install that failed does not swallow a real opening later. With the app's window open
+    /// nothing is kept: it comes back as it was.
+    private static func markRelaunch() { if !AppWindow.isOpen { UserDefaults.standard.set(Date(), forKey: "updating") } }
     static func cameByUpdate() -> Bool {
         let d = UserDefaults.standard
         defer { d.removeObject(forKey: "updating") }

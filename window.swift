@@ -217,6 +217,8 @@ final class AppIconView: NSImageView {
         v.addSubview(quit)
     }
 
+    static var isOpen: Bool { NSApp.windows.contains { $0.isVisible && $0.delegate is AppWindow } }
+
     func show() {
         refreshLogin()
         onShow?()
