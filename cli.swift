@@ -279,6 +279,7 @@ private func gridsOne(_ command: String) -> Never {
     Usage: \(gridsCliName) lines [WxH] [--mode all|halves|golden|thirds|fine] [--scale N] [--json]   guide coordinates of the main screen, or of a size (Grids need not run)
            \(gridsCliName) show [all|halves|golden|thirds|fine]   shows the grid, in a mode (the menu's modes) or the one it had
            \(gridsCliName) hide | toggle                          hides the grid / shows or hides it
+           \(gridsCliName) dragging on | off                       the grid only while something is dragged (While Dragging)
            \(gridsCliName) status [--json]                        version, running, grid shown, mode
            \(gridsCliName) start | stop                           opens Grids / quits it (Quit Grids)
            \(gridsCliName) update                                 checks for an update now and installs it (Check for Updates…)
@@ -293,7 +294,7 @@ private func gridsOne(_ command: String) -> Never {
         print(usage); exit(0)
     case "--version", "-V":
         print("Grids \(gridsVersion)"); exit(0)
-    case "lines", "show", "hide", "toggle", "status", "start", "stop", "update":
+    case "lines", "show", "hide", "toggle", "status", "start", "stop", "update", "dragging":
         break
     default:
         // Typed in a terminal, a word it does not know (`Grids stauts`) drew a second grid over the first.
@@ -390,6 +391,10 @@ private func gridsOne(_ command: String) -> Never {
         guard let m = tail.first else { gridsOne("show") }
         guard modeFromSlug(m) != nil else { grFail(usage) }
         gridsOne("show \(m)")
+
+    case "dragging":
+        guard tail == ["on"] || tail == ["off"] else { grFail(usage) }
+        gridsOne("dragging \(tail[0])")
 
     case "hide", "toggle":
         guard tail.isEmpty else { grFail(usage) }

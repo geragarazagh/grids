@@ -162,6 +162,8 @@ final class GridView: NSView {
     }
     let drag = DragWatch()
     var visible: Bool { on && (!whileDragging || drag.dragging) }
+    /// Shown for good or hidden, whatever While Dragging had said.
+    func toggle() { let show = !visible; if whileDragging { whileDragging = false }; on = show; applyState() }
     func watch() { if whileDragging { drag.start() } else { drag.stop() } }
     let control = GridsControl()
 
@@ -180,8 +182,7 @@ final class GridView: NSView {
     // Open the app = grid on, also when it runs with the grid hidden. Opened with the grid on, it hides it, as picking the
     // ticked mode does: with the icon lost behind the notch there was no way to be rid of it.
     func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        on.toggle()
-        applyState()
+        toggle()
         Updates.shared.appOpened()
         return false
     }
@@ -201,11 +202,11 @@ final class GridView: NSView {
         let parts = cmd.split(separator: " ").map(String.init)
         switch parts.first {
         case "status": r.end("ok", "\(visible ? "on" : "off") \(modeSlug(mode))")
-        case "hide": on = false; applyState(); r.end("ok", "Hidden.")
-        case "toggle": on.toggle(); applyState(); r.end("ok", on ? "Shown: \(modeSlug(mode))" : "Hidden.")
+        case "hide": whileDragging = false; on = false; applyState(); r.end("ok", "Hidden.")
+        case "toggle": toggle(); r.end("ok", on ? "Shown: \(modeSlug(mode))" : "Hidden.")
         case "show":
             if parts.count > 1, let m = modeFromSlug(parts[1]) { mode = m }
-            on = true; applyState(); r.end("ok", "Shown: \(modeSlug(mode))")
+            whileDragging = false; on = true; applyState(); r.end("ok", "Shown: \(modeSlug(mode))")
         case "dragging":
             whileDragging = parts.last == "on"; on = true; applyState(); r.end("ok", whileDragging ? "While dragging." : "Always.")
         case "update": Updates.shared.checkAsked(r)
@@ -265,7 +266,7 @@ final class GridView: NSView {
     // no ticks = nothing on screen; any mode brings it back.
     @objc func pick(_ i: NSMenuItem) {
         let k = Mode(rawValue: i.tag)!
-        on = !(on && k == mode)
+        on = whileDragging || !(on && k == mode)   // under While Dragging a mode is only chosen
         mode = k
         applyState()
     }
