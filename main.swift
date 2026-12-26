@@ -99,13 +99,75 @@ final class GridView: NSView {
     }
 }
 
+/// Whether something is being dragged, in any app: the mouse alone is watched, which needs no permission. What is dragged
+/// nobody tells; the pointer does tell a selection of text (the I-beam), and that is no dragging.
+@MainActor final class DragWatch {
+    private(set) var dragging = false
+    var changed: () -> Void = {}
+    private var monitor: Any?, from = NSPoint.zero, text = false, poll: Timer?
+    /// A click with a trembling hand is no drag.
+    private static let distance: CGFloat = 6
+
+    func start() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] e in
+            MainActor.assumeIsolated { self?.event(e.type) }
+        }
+    }
+
+    func stop() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        end()
+    }
+
+    private func event(_ type: NSEvent.EventType) {
+        let at = NSEvent.mouseLocation
+        switch type {
+        case .leftMouseDown: end(); from = at; text = Self.overText
+        case .leftMouseDragged:
+            guard !dragging, !text, hypot(at.x - from.x, at.y - from.y) >= Self.distance else { return }
+            dragging = true
+            changed()
+            // The release can be kept from us (a panel of the system's takes it): the button itself is looked at too.
+            let t = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { if NSEvent.pressedMouseButtons & 1 == 0 { self?.end() } }
+            }
+            RunLoop.main.add(t, forMode: .common)
+            poll = t
+        default: end()
+        }
+    }
+
+    private func end() {
+        poll?.invalidate(); poll = nil
+        guard dragging else { return }
+        dragging = false
+        changed()
+    }
+
+    private static var overText: Bool {
+        guard let c = NSCursor.currentSystem else { return false }
+        return [NSCursor.iBeam, .iBeamCursorForVerticalLayout].contains { $0.hotSpot == c.hotSpot && $0.image.size == c.image.size }
+    }
+}
+
 @MainActor final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var windows: [NSWindow] = []
     var mode = Mode.all
     var on = true
+    /// While Dragging: the grid comes with a drag and goes with its end. Kept over a launch: it is meant to be left running.
+    var whileDragging = UserDefaults.standard.bool(forKey: "whileDragging") {
+        didSet { UserDefaults.standard.set(whileDragging, forKey: "whileDragging"); watch() }
+    }
+    let drag = DragWatch()
+    var visible: Bool { on && (!whileDragging || drag.dragging) }
+    func watch() { if whileDragging { drag.start() } else { drag.stop() } }
     let control = GridsControl()
 
     func applicationDidFinishLaunching(_ n: Notification) {
+        drag.changed = { [weak self] in self?.applyState() }
+        watch()
         statusMenu()
         build()
         _ = Updates.shared   // starts the daily check
@@ -129,9 +191,10 @@ final class GridView: NSView {
     func applyState() {
         windows.forEach {
             ($0.contentView as? GridView)?.mode = mode
-            if on { $0.orderFrontRegardless() } else { $0.orderOut(nil) }
+            if visible { $0.orderFrontRegardless() } else { $0.orderOut(nil) }
         }
         item.menu?.items.forEach { if $0.action == #selector(pick(_:)) { $0.state = on && $0.tag == mode.rawValue ? .on : .off } }
+        draggingItem?.state = whileDragging ? .on : .off
     }
 
     func handleControl(_ cmd: String, _ r: ControlReply) {
@@ -143,6 +206,8 @@ final class GridView: NSView {
         case "show":
             if parts.count > 1, let m = modeFromSlug(parts[1]) { mode = m }
             on = true; applyState(); r.end("ok", "Shown: \(modeSlug(mode))")
+        case "dragging":
+            whileDragging = parts.last == "on"; on = true; applyState(); r.end("ok", whileDragging ? "While dragging." : "Always.")
         case "update": Updates.shared.checkAsked(r)
         default: r.end("error", "Unknown command.")
         }
@@ -159,12 +224,14 @@ final class GridView: NSView {
             w.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
             let v = GridView(frame: CGRect(origin: .zero, size: scr.frame.size)); v.mode = mode
             w.contentView = v
-            if on { w.orderFrontRegardless() }
+            if visible { w.orderFrontRegardless() }
             return w
         }
     }
 
     var item: NSStatusItem!
+    var draggingItem: NSMenuItem?
+    @objc func pickDragging() { whileDragging.toggle(); on = true; applyState() }
 
     func statusMenu() {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -178,6 +245,10 @@ final class GridView: NSView {
             m.addItem(i)
             if k == .all { m.addItem(.separator()) }
         }
+        m.addItem(.separator())
+        let d = NSMenuItem(title: L("While Dragging"), action: #selector(pickDragging), keyEquivalent: "")
+        d.target = self; d.state = whileDragging ? .on : .off
+        m.addItem(d); draggingItem = d
         m.addItem(.separator())
         let u = NSMenuItem(title: L("Check for Updates…"), action: #selector(Updates.check), keyEquivalent: "")
         u.target = Updates.shared
