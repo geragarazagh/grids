@@ -200,7 +200,7 @@ final class GridView: NSView {
     func handleControl(_ cmd: String, _ r: ControlReply) {
         let parts = cmd.split(separator: " ").map(String.init)
         switch parts.first {
-        case "status": r.end("ok", "\(on ? "on" : "off") \(modeSlug(mode))")
+        case "status": r.end("ok", "\(visible ? "on" : "off") \(modeSlug(mode))")
         case "hide": on = false; applyState(); r.end("ok", "Hidden.")
         case "toggle": on.toggle(); applyState(); r.end("ok", on ? "Shown: \(modeSlug(mode))" : "Hidden.")
         case "show":
