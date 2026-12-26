@@ -279,7 +279,7 @@ private func gridsOne(_ command: String) -> Never {
     Usage: \(gridsCliName) lines [WxH] [--mode all|halves|golden|thirds|fine] [--scale N] [--json]   guide coordinates of the main screen, or of a size (Grids need not run)
            \(gridsCliName) show [all|halves|golden|thirds|fine]   shows the grid, in a mode (the menu's modes) or the one it had
            \(gridsCliName) hide | toggle                          hides the grid / shows or hides it
-           \(gridsCliName) dragging on | off                       the grid only while something is dragged with ⌃ held (⌃ While Dragging)
+           \(gridsCliName) dragging on | off                       the grid only while something is dragged with ⌃⌥ held (⌃⌥ While Dragging)
            \(gridsCliName) status [--json]                        version, running, grid shown, mode
            \(gridsCliName) start | stop                           opens Grids / quits it (Quit Grids)
            \(gridsCliName) update                                 checks for an update now and installs it (Check for Updates…)

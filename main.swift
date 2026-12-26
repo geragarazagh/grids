@@ -99,10 +99,10 @@ final class GridView: NSView {
     }
 }
 
-/// Whether something is being dragged, in any app, with ⌃ held. The mouse alone is watched and the state of the keys looked
-/// at, which needs no permission. Why the key: nobody tells what is dragged, and a grid at every drag came with files, sliders
-/// and selections too (the author's trial, 2026-12-26). ⌃ is the one that changes no drag of macOS's own (⌥ copies and tiles,
-/// ⌘ moves, ⇧ keeps a line); pressed before the button it would be a right click, so it is pressed once the drag has begun.
+/// Whether something is being dragged, in any app, with ⌃⌥ held. The mouse alone is watched and the state of the keys looked
+/// at, which needs no permission. Why the keys: nobody tells what is dragged, and a grid at every drag came with files, sliders
+/// and selections too (the author's trial, 2026-12-26). They are pressed once the drag has begun: ⌃ before the button is a
+/// right click.
 @MainActor final class DragWatch {
     private(set) var dragging = false   // with the key
     var changed: () -> Void = {}
@@ -131,7 +131,7 @@ final class GridView: NSView {
             RunLoop.main.add(t, forMode: .common)
             poll = t
         } else if !down { poll?.invalidate(); poll = nil }
-        tell(down && NSEvent.modifierFlags.contains(.control))
+        tell(down && NSEvent.modifierFlags.isSuperset(of: [.control, .option]))
     }
 
     private func tell(_ now: Bool) {
@@ -145,7 +145,7 @@ final class GridView: NSView {
     var windows: [NSWindow] = []
     var mode = Mode.all
     var on = true
-    /// ⌃ While Dragging: the grid is there while something is dragged with ⌃ held. Kept over a launch: it is meant to be left running.
+    /// ⌃ While Dragging: the grid is there while something is dragged with ⌃⌥ held. Kept over a launch: it is meant to be left running.
     var whileDragging = UserDefaults.standard.bool(forKey: "whileDragging") {
         didSet { UserDefaults.standard.set(whileDragging, forKey: "whileDragging"); watch() }
     }
@@ -236,7 +236,7 @@ final class GridView: NSView {
             if k == .all { m.addItem(.separator()) }
         }
         m.addItem(.separator())
-        let d = NSMenuItem(title: L("⌃ While Dragging"), action: #selector(pickDragging), keyEquivalent: "")
+        let d = NSMenuItem(title: L("⌃⌥ While Dragging"), action: #selector(pickDragging), keyEquivalent: "")
         d.target = self; d.state = whileDragging ? .on : .off
         m.addItem(d); draggingItem = d
         m.addItem(.separator())

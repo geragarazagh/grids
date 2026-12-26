@@ -15,6 +15,6 @@ Click-through proportion grid overlay for macOS (halves, quarters, golden ratio,
 
 ## Invariants
 
-- **Next to no state on disk**: Sparkle’s update check and the ⌃ While Dragging switch; every launch starts with `All`.
+- **Next to no state on disk**: Sparkle’s update check and the ⌃⌥ While Dragging switch; every launch starts with `All`.
 - **Zero permissions**: needs neither Accessibility nor Screen Recording.
 - **Customizing locally**: edit guide fractions/colours in `main.swift`, run `./build`, replace `/Applications/Grids.app`.
