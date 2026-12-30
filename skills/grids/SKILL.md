@@ -19,7 +19,7 @@ defaults read /Applications/Grids.app/Contents/Info CFBundleShortVersionString
 /Applications/Grids.app/Contents/MacOS/Grids --help
 ```
 
-`grids-cli` exists only in versions that have the command line, so it is safe to try first. Run the third line only if the second prints 1.4 or newer (`start`, `stop` and `update` need 1.5; `dragging`, `keys` and `login` need a version later than 1.6); if it prints an older version, tell the user once to update Grids (Check for Updates… in Grids, or `brew upgrade --cask geragarazagh/tap/grids`) and stop. If none works, tell the user how to install it (`brew install geragarazagh/tap/grids`) and stop.
+`grids-cli` exists only in versions that have the command line, so it is safe to try first. Run the third line only if the second prints 1.4 or newer (`start`, `stop` and `update` need 1.5; `dragging`, `keys` and `login` need 1.7); if it prints an older version, tell the user once to update Grids (Check for Updates… in Grids, or `brew upgrade --cask geragarazagh/tap/grids`) and stop. If none works, tell the user how to install it (`brew install geragarazagh/tap/grids`) and stop.
 
 ## Common tasks
 
